@@ -4,49 +4,37 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.activity.viewModels
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.dasaka.sentri.data.ApiTransitRepository
+import com.dasaka.sentri.ui.browse.BrowseScreen
+import com.dasaka.sentri.ui.browse.BrowseViewModel
 import com.dasaka.sentri.ui.theme.SentriTheme
 
 class MainActivity : ComponentActivity() {
+    private val viewModel: BrowseViewModel by viewModels {
+        viewModelFactory {
+            initializer { BrowseViewModel(ApiTransitRepository(BuildConfig.API_BASE_URL)) }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             SentriTheme {
-                PlaceholderScreen()
+                val state by viewModel.state.collectAsState()
+                BrowseScreen(
+                    state = state,
+                    onOpenRoute = viewModel::openRoute,
+                    onBack = viewModel::closeRoute,
+                    onRetryRoutes = viewModel::loadRoutes,
+                    onRetryStops = viewModel::retryStops
+                )
             }
         }
-    }
-}
-
-@Composable
-fun PlaceholderScreen(modifier: Modifier = Modifier) {
-    // Scaffold paints the theme background and supplies the system bar insets.
-    Scaffold(modifier = modifier.fillMaxSize()) { insets ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(insets),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(stringResource(R.string.placeholder_greeting))
-        }
-    }
-}
-
-@Preview
-@Composable
-private fun PlaceholderScreenPreview() {
-    SentriTheme {
-        PlaceholderScreen()
     }
 }
