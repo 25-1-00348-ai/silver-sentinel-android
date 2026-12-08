@@ -45,7 +45,9 @@ All are guest `GET` requests that follow `next_cursor`. No API or database chang
 
 Section headings are marked as headings, the loading spinner has a label, the fare result is a
 polite live region, buttons use Material minimum touch sizes, day chips wrap, and each screen
-scrolls. **None of this has been checked with TalkBack or 200% text.**
+scrolls. `BrowseStatesTest` checks the loading label, 48 dp touch height, a heading, the live
+region, and that the fare is reachable at 200% text. **Not checked by hand with TalkBack, and
+the layout at 200% text has not been looked at. Color contrast is not measured.**
 
 ## Tests and evidence
 
@@ -54,7 +56,8 @@ scrolls. **None of this has been checked with TalkBack or 200% text.**
 | `assembleDebug`, `testDebugUnitTest`, `compileDebugAndroidTestKotlin`, `lintDebug` | Passed |
 | Unit tests | 19 passed: rules 6, repository 7, view model 5, example 1 |
 | Lint | No errors; newer-version and unused-color warnings only |
-| `connectedDebugAndroidTest` on Infinix X6837, Android 13 (2026-12-08) | 4 passed: 3 in `BrowseScreenTest`, 1 example |
+| `connectedDebugAndroidTest` on Infinix X6837, Android 13 (2026-12-08) | 12 passed: 3 in `BrowseScreenTest`, 8 in `BrowseStatesTest`, 1 example |
+| Loading, empty, failed and retry states on screen | Passed in `BrowseStatesTest` (retry tried on the route list and the fare) |
 | Primary outcome (`searchingARouteLeadsToItsDeparturesAndFare`, fake data) | Passed |
 | Journey by hand against the live API | **Not run**: the database has no routes |
 
