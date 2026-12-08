@@ -1,12 +1,12 @@
 # silver-sentinel-android handoff
 
-**As of:** 2026-12-08, branch `feature/guest-browsing`. Details: `docs/milestone-2.md`.
+**As of:** 2026-12-08, branch `feature/fares-and-schedules`. Details: `docs/milestone-3.md`.
 The cross-repository audit is in
 `../silver-sentinel-specs/Development/handoff/`.
 
 ## State
 
-Guest browsing of routes and stops from the API. No storage, sign-in, location or reporting.
+Guest route search, stops, departures and fares from the API. No storage, sign-in, location or reporting.
 
 | Item | Value |
 |---|---|
@@ -15,8 +15,8 @@ Guest browsing of routes and stops from the API. No storage, sign-in, location o
 | Build | AGP 9.1.1, Gradle 9.3.1, Kotlin 2.2.10, Compose BOM 2026.06.01 |
 | UI | `MainActivity.kt`, `ui/browse/`, `ui/theme/Theme.kt`; data in `data/` |
 | Checked | `assembleDebug`, `testDebugUnitTest`, `compileDebugAndroidTestKotlin`, `lintDebug` passed |
-| Run on a device | Infinix X6837, Android 13: opens and shows the empty route list (2026-12-08) |
-| Not checked | Instrumented tests; route to stops with real data; release build; clean clone |
+| Run on a device | Infinix X6837, Android 13: milestone 2 build opened and showed the empty route list (2026-12-08); 14 instrumented tests passed |
+| Not checked | Any route with real data; API 26 and 36; TalkBack; large text by eye; release build; clean clone |
 
 ## Build
 
@@ -43,7 +43,7 @@ Needs the Android SDK (`sdk.dir` in `local.properties`) and a JDK.
 
 ## Before the next milestone
 
-1. Run the instrumented tests.
+1. Run the instrumented tests on API 26 and 36 (they pass on Android 13).
 2. Load route data (the deployed database has none).
 3. Confirm the application ID.
 4. Add location permission only with the feature that uses it.

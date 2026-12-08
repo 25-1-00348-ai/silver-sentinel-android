@@ -1,0 +1,80 @@
+package com.dasaka.sentri
+
+import com.dasaka.sentri.data.DayType
+import com.dasaka.sentri.data.Departure
+import com.dasaka.sentri.data.Fare
+import com.dasaka.sentri.data.Stop
+import com.dasaka.sentri.ui.browse.Trip
+import com.dasaka.sentri.ui.browse.defaultDayType
+import com.dasaka.sentri.ui.browse.faresFor
+import com.dasaka.sentri.ui.browse.originDepartures
+import com.dasaka.sentri.ui.browse.searchTerm
+import com.dasaka.sentri.ui.browse.timeLabel
+import com.dasaka.sentri.ui.browse.trip
+import java.time.DayOfWeek
+import java.time.LocalTime
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class TripRulesTest {
+    private val first = Stop("s1", "First", 1)
+    private val middle = Stop("s2", "Middle", 2)
+    private val last = Stop("s3", "Last", 3)
+
+    @Test
+    fun searchIsTrimmedAndLimited() {
+        assertEquals("ormoc", searchTerm("  ormoc "))
+        assertEquals("", searchTerm("   "))
+        assertEquals(100, searchTerm("a".repeat(150)).length)
+    }
+
+    @Test
+    fun theDayFollowsTheCalendar() {
+        assertEquals(DayType.WEEKDAY, defaultDayType(DayOfWeek.FRIDAY))
+        assertEquals(DayType.SATURDAY, defaultDayType(DayOfWeek.SATURDAY))
+        assertEquals(DayType.SUNDAY_HOLIDAY, defaultDayType(DayOfWeek.SUNDAY))
+    }
+
+    @Test
+    fun onlyDeparturesFromTheStartAreShownEarliestFirst() {
+        fun departure(id: String, stop: String?, hour: Int) =
+            Departure(id, stop, null, LocalTime.of(hour, 0))
+        val all = listOf(
+            departure("late", null, 18),
+            departure("elsewhere", "s2", 7),
+            departure("early", "s1", 6)
+        )
+
+        val result = originDepartures(all, listOf(first, middle, last))
+
+        assertEquals(listOf("early", "late"), result.map { it.uuid })
+    }
+
+    @Test
+    fun timesUseTheTwelveHourClock() {
+        assertEquals("6:00 AM", timeLabel(LocalTime.of(6, 0)))
+        assertEquals("6:30 PM", timeLabel(LocalTime.of(18, 30)))
+    }
+
+    @Test
+    fun aTripNeedsTwoDifferentStopsInRouteOrder() {
+        assertEquals(Trip.Incomplete, trip(first, null))
+        assertEquals(Trip.SameStop, trip(first, first))
+        assertEquals(Trip.WrongDirection, trip(last, first))
+        assertEquals(Trip.Valid(first, last), trip(first, last))
+    }
+
+    @Test
+    fun faresMatchBothEndsOfTheTrip() {
+        fun fare(id: String, from: String, to: String) = Fare(id, from, to, null, "1.00", null)
+        val fares = listOf(
+            fare("match", "s1", "s3"),
+            fare("shorter", "s1", "s2"),
+            fare("reverse", "s3", "s1")
+        )
+
+        val result = faresFor(fares, Trip.Valid(first, last))
+
+        assertEquals(listOf("match"), result.map { it.uuid })
+    }
+}

@@ -27,13 +27,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             SentriTheme {
                 val state by viewModel.state.collectAsState()
-                BrowseScreen(
-                    state = state,
-                    onOpenRoute = viewModel::openRoute,
-                    onBack = viewModel::closeRoute,
-                    onRetryRoutes = viewModel::loadRoutes,
-                    onRetryStops = viewModel::retryStops
-                )
+                BrowseScreen(state, viewModel)
             }
         }
     }

@@ -4,15 +4,20 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,27 +25,19 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.dasaka.sentri.R
-import com.dasaka.sentri.data.Route
 
-/** Guest browsing: the route list, then the stops of the chosen route. */
+/** Guest browsing: search the routes, then see one route's stops, departures and fares. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BrowseScreen(
-    state: BrowseState,
-    onOpenRoute: (Route) -> Unit,
-    onBack: () -> Unit,
-    onRetryRoutes: () -> Unit,
-    onRetryStops: () -> Unit
-) {
+fun BrowseScreen(state: BrowseState, actions: BrowseActions) {
     val selected = state.selected
-    BackHandler(enabled = selected != null, onBack = onBack)
+    BackHandler(enabled = selected != null, onBack = actions::closeRoute)
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
@@ -48,7 +45,9 @@ fun BrowseScreen(
                 title = { Text(selected?.name ?: stringResource(R.string.routes_title)) },
                 navigationIcon = {
                     if (selected != null) {
-                        TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
+                        TextButton(onClick = actions::closeRoute) {
+                            Text(stringResource(R.string.back))
+                        }
                     }
                 }
             )
@@ -57,10 +56,41 @@ fun BrowseScreen(
         val modifier = Modifier
             .fillMaxSize()
             .padding(insets)
+            .imePadding()
         if (selected == null) {
-            Content(state.routes, R.string.routes_empty, onRetryRoutes, modifier) { routes ->
-                LazyColumn(modifier) {
-                    items(routes, key = { it.uuid }) { route ->
+            RouteList(state, actions, modifier)
+        } else {
+            RouteDetail(selected, state, actions, modifier)
+        }
+    }
+}
+
+@Composable
+private fun RouteList(state: BrowseState, actions: BrowseActions, modifier: Modifier) {
+    Column(modifier) {
+        SearchBar(state, actions)
+        LazyColumn(Modifier.fillMaxSize()) {
+            when (val routes = state.routes) {
+                Loadable.Loading -> item { LoadingBlock() }
+                is Loadable.Failed -> item { FailedBlock(routes.message, actions::loadRoutes) }
+                is Loadable.Loaded -> if (routes.items.isEmpty()) {
+                    item {
+                        if (state.searched.isEmpty()) {
+                            MessageBlock(
+                                stringResource(R.string.routes_empty),
+                                stringResource(R.string.retry),
+                                actions::loadRoutes
+                            )
+                        } else {
+                            MessageBlock(
+                                stringResource(R.string.routes_no_match, state.searched),
+                                stringResource(R.string.search_clear),
+                                actions::clearSearch
+                            )
+                        }
+                    }
+                } else {
+                    items(routes.items, key = { it.uuid }) { route ->
                         ListItem(
                             headlineContent = { Text(route.name) },
                             supportingContent = {
@@ -73,70 +103,40 @@ fun BrowseScreen(
                                 )
                             },
                             modifier = Modifier.clickable(role = Role.Button) {
-                                onOpenRoute(route)
+                                actions.openRoute(route)
                             }
                         )
                         HorizontalDivider()
                     }
                 }
             }
-        } else {
-            Content(state.stops, R.string.stops_empty, onRetryStops, modifier) { stops ->
-                LazyColumn(modifier) {
-                    items(stops, key = { it.uuid }) { stop ->
-                        ListItem(
-                            headlineContent = { Text(stop.name) },
-                            leadingContent = { Text(stop.rank.toString()) }
-                        )
-                        HorizontalDivider()
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** The loading, failed and empty states shared by both lists. */
-@Composable
-private fun <T> Content(
-    value: Loadable<T>,
-    emptyText: Int,
-    onRetry: () -> Unit,
-    modifier: Modifier,
-    list: @Composable (List<T>) -> Unit
-) {
-    when (value) {
-        Loadable.Loading -> Centered(modifier) {
-            val label = stringResource(R.string.loading)
-            CircularProgressIndicator(Modifier.semantics { contentDescription = label })
-        }
-
-        is Loadable.Failed -> Centered(modifier) {
-            Text(
-                value.message ?: stringResource(R.string.error_offline),
-                textAlign = TextAlign.Center
-            )
-            Button(onClick = onRetry) { Text(stringResource(R.string.retry)) }
-        }
-
-        is Loadable.Loaded -> if (value.items.isEmpty()) {
-            Centered(modifier) {
-                Text(stringResource(emptyText))
-                Button(onClick = onRetry) { Text(stringResource(R.string.retry)) }
-            }
-        } else {
-            list(value.items)
         }
     }
 }
 
 @Composable
-private fun Centered(modifier: Modifier, content: @Composable () -> Unit) {
-    Column(
-        modifier = modifier.padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally
+private fun SearchBar(state: BrowseState, actions: BrowseActions) {
+    val focus = LocalFocusManager.current
+    val search = {
+        focus.clearFocus()
+        actions.search()
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        content()
+        OutlinedTextField(
+            value = state.query,
+            onValueChange = actions::changeQuery,
+            label = { Text(stringResource(R.string.search_label)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { search() }),
+            modifier = Modifier.weight(1f)
+        )
+        Button(onClick = search) { Text(stringResource(R.string.search)) }
     }
 }
