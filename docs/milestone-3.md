@@ -26,6 +26,7 @@ State holder: `BrowseViewModel` (`BrowseState`, `BrowseActions`). UI: `BrowseScr
 
 - The day starts as today in Asia/Manila; holidays are not detected, so the rider can change it.
 - Only departures from the start of the route are shown (`stop_uuid` null or the first stop),
+  after the stops load,
   earliest first, on a 12-hour clock.
 - A fare needs two different stops in route order. It matches both stops exactly.
 - One fare per bus type; a missing discounted amount says "not listed".
@@ -56,7 +57,7 @@ the layout at 200% text has not been looked at. Color contrast is not measured.*
 | `assembleDebug`, `testDebugUnitTest`, `compileDebugAndroidTestKotlin`, `lintDebug` | Passed |
 | Unit tests | 19 passed: rules 6, repository 7, view model 5, example 1 |
 | Lint | No errors; newer-version and unused-color warnings only |
-| `connectedDebugAndroidTest` on Infinix X6837, Android 13 (2026-12-08) | 12 passed: 3 in `BrowseScreenTest`, 8 in `BrowseStatesTest`, 1 example |
+| `connectedDebugAndroidTest` on Infinix X6837, Android 13 (2026-12-08) | 14 passed: 3 in `BrowseScreenTest`, 10 in `BrowseStatesTest`, 1 example |
 | Loading, empty, failed and retry states on screen | Passed in `BrowseStatesTest` (retry tried on the route list and the fare) |
 | Primary outcome (`searchingARouteLeadsToItsDeparturesAndFare`, fake data) | Passed |
 | Journey by hand against the live API | **Not run**: the database has no routes |

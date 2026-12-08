@@ -12,6 +12,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -49,7 +51,7 @@ class BrowseStatesTest {
         var routes: suspend () -> List<Route> = {
             listOf(Route("r1", "C", "Test route", "A", "B"))
         }
-        var stops: () -> List<Stop> = {
+        var stops: suspend () -> List<Stop> = {
             listOf(Stop("s1", "Start stop", 1), Stop("s2", "End stop", 2))
         }
         var departures: () -> List<Departure> = {
@@ -172,6 +174,43 @@ class BrowseStatesTest {
 
         compose.onNodeWithText("No stops on this route yet.").assertIsDisplayed()
         scrollTo("Fares appear when the stops are loaded.")
+    }
+
+    private val noDepartures = "No departure times listed for this day."
+
+    /** A departure tied to the first stop, which cannot be recognised without the stops. */
+    private fun departFromFirstStop() {
+        repository.departures = { listOf(Departure("d1", "s1", null, LocalTime.of(6, 0))) }
+    }
+
+    @Test
+    fun departuresWaitForTheStops() {
+        departFromFirstStop()
+        repository.stops = { awaitCancellation() }
+        show()
+        openRoute()
+
+        scrollTo("Fares appear when the stops are loaded.")
+
+        compose.onNodeWithText(noDepartures).assertDoesNotExist()
+    }
+
+    @Test
+    fun departuresAppearAfterFailedStopsAreRetried() {
+        departFromFirstStop()
+        val working = repository.stops
+        repository.stops = { throw IOException("offline") }
+        show()
+        openRoute()
+        scrollTo("Fares appear when the stops are loaded.")
+        compose.onNodeWithText(noDepartures).assertDoesNotExist()
+
+        repository.stops = working
+        // Both the stops and the departures sections offer the same retry.
+        compose.onAllNodesWithText("Try again").onFirst().performClick()
+
+        scrollTo("6:00 AM")
+        compose.onNodeWithText("6:00 AM").assertIsDisplayed()
     }
 
     @Test

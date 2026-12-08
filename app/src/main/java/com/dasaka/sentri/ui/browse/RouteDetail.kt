@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.dasaka.sentri.R
 import com.dasaka.sentri.data.DayType
+import com.dasaka.sentri.data.Departure
 import com.dasaka.sentri.data.Fare
 import com.dasaka.sentri.data.Route
 import com.dasaka.sentri.data.Stop
@@ -89,26 +90,34 @@ private fun LazyListScope.departuresSection(
     when (val departures = state.departures) {
         Loadable.Loading -> item { LoadingBlock() }
         is Loadable.Failed -> item { FailedBlock(departures.message, actions::loadDepartures) }
-        is Loadable.Loaded -> {
-            val stops = (state.stops as? Loadable.Loaded)?.items.orEmpty()
-            val fromStart = originDepartures(departures.items, stops)
-            if (fromStart.isEmpty()) {
-                item {
-                    MessageBlock(
-                        stringResource(R.string.departures_empty),
-                        stringResource(R.string.retry),
-                        actions::loadDepartures
-                    )
-                }
-            } else {
-                items(fromStart, key = { "departure-${it.uuid}" }) { departure ->
-                    ListItem(
-                        headlineContent = { Text(timeLabel(departure.time)) },
-                        supportingContent = departure.busType?.let { name -> { Text(name) } }
-                    )
-                    HorizontalDivider()
-                }
-            }
+        // The stops say which departures leave from the start, so wait for them.
+        is Loadable.Loaded -> when (val stops = state.stops) {
+            Loadable.Loading -> item { LoadingBlock() }
+            is Loadable.Failed -> item { FailedBlock(stops.message, actions::loadStops) }
+            is Loadable.Loaded -> departureRows(
+                originDepartures(departures.items, stops.items),
+                actions
+            )
+        }
+    }
+}
+
+private fun LazyListScope.departureRows(fromStart: List<Departure>, actions: BrowseActions) {
+    if (fromStart.isEmpty()) {
+        item {
+            MessageBlock(
+                stringResource(R.string.departures_empty),
+                stringResource(R.string.retry),
+                actions::loadDepartures
+            )
+        }
+    } else {
+        items(fromStart, key = { "departure-${it.uuid}" }) { departure ->
+            ListItem(
+                headlineContent = { Text(timeLabel(departure.time)) },
+                supportingContent = departure.busType?.let { name -> { Text(name) } }
+            )
+            HorizontalDivider()
         }
     }
 }
