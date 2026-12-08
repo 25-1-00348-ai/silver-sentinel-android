@@ -1,0 +1,4 @@
+<resources>
+    <!-- Window theme only. Screen styling is in ui/theme/Theme.kt. -->
+    <style name="Theme.Sentri" parent="android:Theme.Material.NoActionBar" />
+</resources>

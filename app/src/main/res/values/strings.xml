@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Sentri</string>
+    <string name="placeholder_greeting">Hello World!</string>
+</resources>
