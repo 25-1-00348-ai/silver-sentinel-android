@@ -1,11 +1,15 @@
 package com.dasaka.sentri
 
+import com.dasaka.sentri.data.DayType
+import com.dasaka.sentri.data.Departure
+import com.dasaka.sentri.data.Fare
 import com.dasaka.sentri.data.Route
 import com.dasaka.sentri.data.Stop
 import com.dasaka.sentri.data.TransitRepository
 import com.dasaka.sentri.ui.browse.BrowseViewModel
 import com.dasaka.sentri.ui.browse.Loadable
 import java.io.IOException
+import java.time.DayOfWeek
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -20,10 +24,20 @@ import org.junit.Test
 class BrowseViewModelTest {
     private val route = Route("r1", "C", "Route", "A", "B")
 
-    private class FakeRepository(var routes: () -> List<Route>) : TransitRepository {
-        override suspend fun routes() = routes.invoke()
+    private class FakeRepository(var routes: (String) -> List<Route>) : TransitRepository {
+        val days = mutableListOf<DayType>()
+        var fares: () -> List<Fare> = { emptyList() }
+
+        override suspend fun routes(query: String) = routes.invoke(query)
         override suspend fun stops(routeUuid: String) =
             listOf(Stop("s2", "Second", 2), Stop("s1", "First", 1))
+
+        override suspend fun departures(routeUuid: String, dayType: DayType): List<Departure> {
+            days += dayType
+            return emptyList()
+        }
+
+        override suspend fun fares(routeUuid: String) = fares.invoke()
     }
 
     @Before
@@ -55,5 +69,49 @@ class BrowseViewModelTest {
 
         viewModel.closeRoute()
         assertEquals(null, viewModel.state.value.selected)
+    }
+
+    @Test
+    fun searchAsksForMatchesAndClearingBringsEveryRouteBack() {
+        val viewModel = BrowseViewModel(
+            FakeRepository { query -> if (query.isEmpty()) listOf(route) else emptyList() }
+        )
+
+        viewModel.changeQuery("  nowhere ")
+        viewModel.search()
+        assertEquals("nowhere", viewModel.state.value.searched)
+        assertEquals(Loadable.Loaded(emptyList<Route>()), viewModel.state.value.routes)
+
+        viewModel.clearSearch()
+        assertEquals(Loadable.Loaded(listOf(route)), viewModel.state.value.routes)
+    }
+
+    @Test
+    fun departuresStartOnTodayAndFollowTheChosenDay() {
+        val repository = FakeRepository { listOf(route) }
+        val viewModel = BrowseViewModel(repository) { DayOfWeek.SATURDAY }
+
+        viewModel.openRoute(route)
+        viewModel.chooseDayType(DayType.WEEKDAY)
+
+        assertEquals(listOf(DayType.SATURDAY, DayType.WEEKDAY), repository.days)
+    }
+
+    @Test
+    fun failedFaresCanBeRetriedWithoutLosingTheChosenStops() {
+        val repository = FakeRepository { listOf(route) }
+        repository.fares = { throw IOException("offline") }
+        val viewModel = BrowseViewModel(repository)
+        val boarding = Stop("s1", "First", 1)
+
+        viewModel.openRoute(route)
+        viewModel.chooseBoarding(boarding)
+        assertEquals(Loadable.Failed(null), viewModel.state.value.fares)
+
+        repository.fares = { emptyList() }
+        viewModel.loadFares()
+
+        assertEquals(Loadable.Loaded(emptyList<Fare>()), viewModel.state.value.fares)
+        assertEquals(boarding, viewModel.state.value.boarding)
     }
 }

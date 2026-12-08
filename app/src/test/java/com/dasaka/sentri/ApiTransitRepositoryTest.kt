@@ -2,7 +2,10 @@ package com.dasaka.sentri
 
 import com.dasaka.sentri.data.ApiException
 import com.dasaka.sentri.data.ApiTransitRepository
+import com.dasaka.sentri.data.DayType
+import com.dasaka.sentri.data.Departure
 import java.io.IOException
+import java.time.LocalTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -36,6 +39,51 @@ class ApiTransitRepositoryTest {
         val result = repository { page(route, "null") }.routes().single()
 
         assertEquals("A" to "B", result.originName to result.destinationName)
+    }
+
+    @Test
+    fun sendsTheSearchAsTheQParameter() = runBlocking {
+        val urls = mutableListOf<String>()
+        repository { urls += it; page("", "null") }.routes("a b&c")
+
+        assertEquals("https://example.test/api/routes?limit=100&q=a+b%26c", urls.single())
+    }
+
+    private val busTypes = page(
+        """{"uuid":"b1","name":"Ordinary"},{"uuid":"b2","name":"Air-conditioned"}""",
+        "null"
+    )
+
+    @Test
+    fun readsDeparturesForOneDay() = runBlocking {
+        val urls = mutableListOf<String>()
+        val departure = """{"uuid":"d1","stop_uuid":null,"bus_type_uuid":"b2",
+            "day_type":"saturday","departure_time":"06:30:00"}"""
+        val result = repository { url ->
+            urls += url
+            if ("bus-types" in url) busTypes else page(departure, "null")
+        }.departures("r1", DayType.SATURDAY).single()
+
+        assertEquals(
+            "https://example.test/api/routes/r1/schedules?limit=100&day_type=saturday",
+            urls.last()
+        )
+        assertEquals(Departure("d1", null, "Air-conditioned", LocalTime.of(6, 30)), result)
+    }
+
+    @Test
+    fun namesAndOrdersFaresByBusType() = runBlocking {
+        fun fare(id: String, bus: String, discounted: String) =
+            """{"uuid":"$id","bus_type_uuid":"$bus","origin_stop_uuid":"s1",
+                "destination_stop_uuid":"s2","regular_amount":"25.00",
+                "discounted_amount":$discounted}"""
+        val fares = fare("f2", "b2", "null") + "," + fare("f1", "b1", "\"20.00\"")
+        val result = repository { url ->
+            if ("bus-types" in url) busTypes else page(fares, "null")
+        }.fares("r1")
+
+        assertEquals(listOf("Ordinary", "Air-conditioned"), result.map { it.busType })
+        assertEquals(listOf("20.00", null), result.map { it.discountedAmount })
     }
 
     @Test
