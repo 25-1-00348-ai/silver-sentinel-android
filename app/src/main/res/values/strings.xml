@@ -1,4 +1,11 @@
 <resources>
     <string name="app_name">Sentri</string>
-    <string name="placeholder_greeting">Hello World!</string>
+    <string name="routes_title">Routes</string>
+    <string name="route_direction">%1$s to %2$s</string>
+    <string name="back">Back</string>
+    <string name="retry">Try again</string>
+    <string name="loading">Loading</string>
+    <string name="routes_empty">No routes yet.</string>
+    <string name="stops_empty">No stops on this route yet.</string>
+    <string name="error_offline">Cannot reach the server. Check your connection.</string>
 </resources>
