@@ -25,11 +25,11 @@ fun LoadingBlock() {
     Block { CircularProgressIndicator(Modifier.semantics { contentDescription = label }) }
 }
 
-/** A null [message] means the server could not be reached. */
 @Composable
-fun FailedBlock(message: String?, onRetry: () -> Unit) {
+fun FailedBlock(failure: Loadable.Failed, onRetry: () -> Unit) {
+    val fallback = if (failure.badReply) R.string.error_bad_reply else R.string.error_offline
     MessageBlock(
-        message ?: stringResource(R.string.error_offline),
+        failure.message ?: stringResource(fallback),
         stringResource(R.string.retry),
         onRetry
     )

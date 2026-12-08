@@ -1,6 +1,6 @@
 # silver-sentinel-android handoff
 
-**As of:** 2026-12-08, branch `feature/fares-and-schedules`. Details: `docs/milestone-3.md`.
+**As of:** 2026-12-08, branch `feature/quality-control`. Details: `docs/milestone-4.md`.
 The cross-repository audit is in
 `../silver-sentinel-specs/Development/handoff/`.
 
@@ -15,7 +15,7 @@ Guest route search, stops, departures and fares from the API. No storage, sign-i
 | Build | AGP 9.1.1, Gradle 9.3.1, Kotlin 2.2.10, Compose BOM 2026.06.01 |
 | UI | `MainActivity.kt`, `ui/browse/`, `ui/theme/Theme.kt`; data in `data/` |
 | Checked | `assembleDebug`, `testDebugUnitTest`, `compileDebugAndroidTestKotlin`, `lintDebug` passed |
-| Run on a device | Infinix X6837, Android 13: milestone 2 build opened and showed the empty route list (2026-12-08); 14 instrumented tests passed |
+| Run on a device | Infinix X6837, Android 13: 20 instrumented tests passed |
 | Not checked | Any route with real data; API 26 and 36; TalkBack; large text by eye; release build; clean clone |
 
 ## Build

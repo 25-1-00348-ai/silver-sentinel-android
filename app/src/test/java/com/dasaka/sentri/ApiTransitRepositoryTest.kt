@@ -2,9 +2,9 @@ package com.dasaka.sentri
 
 import com.dasaka.sentri.data.ApiException
 import com.dasaka.sentri.data.ApiTransitRepository
+import com.dasaka.sentri.data.BadReplyException
 import com.dasaka.sentri.data.DayType
 import com.dasaka.sentri.data.Departure
-import java.io.IOException
 import java.time.LocalTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -87,6 +87,22 @@ class ApiTransitRepositoryTest {
     }
 
     @Test
+    fun keepsARecordThatAppearsOnTwoPagesOnce() = runBlocking {
+        val stops = repository { url ->
+            if ("cursor" in url) page(stop(1) + "," + stop(2), "null") else page(stop(1), "\"a\"")
+        }.stops("r1")
+
+        assertEquals(listOf("s1", "s2"), stops.map { it.uuid })
+    }
+
+    @Test(timeout = 5_000)
+    fun stopsWhenTheServerRepeatsACursor() {
+        assertThrows(BadReplyException::class.java) {
+            runBlocking { repository { page(stop(1), "\"same\"") }.stops("r1") }
+        }
+    }
+
+    @Test
     fun reportsTheServerCodeAndMessage() {
         val body = """{"data":null,"feedback":{"opCode":"NOT_FOUND","message":"We could not find that."}}"""
         val error = assertThrows(ApiException::class.java) {
@@ -99,7 +115,7 @@ class ApiTransitRepositoryTest {
 
     @Test
     fun treatsAMalformedBodyAsAFailedRequest() {
-        assertThrows(IOException::class.java) {
+        assertThrows(BadReplyException::class.java) {
             runBlocking { repository { "<html>" }.routes() }
         }
     }

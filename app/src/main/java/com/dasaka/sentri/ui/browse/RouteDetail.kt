@@ -57,7 +57,7 @@ private fun LazyListScope.stopsSection(state: BrowseState, actions: BrowseAction
     item { Heading(stringResource(R.string.stops_title)) }
     when (val stops = state.stops) {
         Loadable.Loading -> item { LoadingBlock() }
-        is Loadable.Failed -> item { FailedBlock(stops.message, actions::loadStops) }
+        is Loadable.Failed -> item { FailedBlock(stops, actions::loadStops) }
         is Loadable.Loaded -> if (stops.items.isEmpty()) {
             item {
                 MessageBlock(
@@ -89,11 +89,11 @@ private fun LazyListScope.departuresSection(
     }
     when (val departures = state.departures) {
         Loadable.Loading -> item { LoadingBlock() }
-        is Loadable.Failed -> item { FailedBlock(departures.message, actions::loadDepartures) }
+        is Loadable.Failed -> item { FailedBlock(departures, actions::loadDepartures) }
         // The stops say which departures leave from the start, so wait for them.
         is Loadable.Loaded -> when (val stops = state.stops) {
             Loadable.Loading -> item { LoadingBlock() }
-            is Loadable.Failed -> item { FailedBlock(stops.message, actions::loadStops) }
+            is Loadable.Failed -> item { FailedBlock(stops, actions::loadStops) }
             is Loadable.Loaded -> departureRows(
                 originDepartures(departures.items, stops.items),
                 actions
@@ -165,7 +165,7 @@ private fun LazyListScope.fareSection(state: BrowseState, actions: BrowseActions
     item {
         when (val fares = state.fares) {
             Loadable.Loading -> LoadingBlock()
-            is Loadable.Failed -> FailedBlock(fares.message, actions::loadFares)
+            is Loadable.Failed -> FailedBlock(fares, actions::loadFares)
             is Loadable.Loaded -> FareResult(state, fares, actions)
         }
     }

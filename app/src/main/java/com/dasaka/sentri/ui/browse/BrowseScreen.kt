@@ -72,7 +72,7 @@ private fun RouteList(state: BrowseState, actions: BrowseActions, modifier: Modi
         LazyColumn(Modifier.fillMaxSize()) {
             when (val routes = state.routes) {
                 Loadable.Loading -> item { LoadingBlock() }
-                is Loadable.Failed -> item { FailedBlock(routes.message, actions::loadRoutes) }
+                is Loadable.Failed -> item { FailedBlock(routes, actions::loadRoutes) }
                 is Loadable.Loaded -> if (routes.items.isEmpty()) {
                     item {
                         if (state.searched.isEmpty()) {

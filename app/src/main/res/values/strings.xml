@@ -8,6 +8,7 @@
     <string name="routes_empty">No routes yet.</string>
     <string name="stops_empty">No stops on this route yet.</string>
     <string name="error_offline">Cannot reach the server. Check your connection.</string>
+    <string name="error_bad_reply">The server sent an unexpected reply. Try again later.</string>
     <string name="search_label">Search routes</string>
     <string name="search">Search</string>
     <string name="search_clear">Clear search</string>

@@ -45,6 +45,10 @@ data class Fare(
 /** The server answered with an operation code other than OK. [message] is meant for people. */
 class ApiException(val opCode: String, message: String) : IOException(message)
 
+/** The server was reached, but its reply could not be understood. */
+class BadReplyException(cause: Throwable? = null) :
+    IOException("Unexpected response from the server", cause)
+
 interface TransitRepository {
     /** Every route, or the routes matching [query] when it is not empty. */
     suspend fun routes(query: String = ""): List<Route>
@@ -56,26 +60,28 @@ interface TransitRepository {
 /** Guest browsing over the Dasaka API. See silver-sentinel-specs/Design/api/README.md. */
 class ApiTransitRepository(
     private val baseUrl: String,
-    private val fetch: (String) -> String = ::httpGet,
-    private val dispatcher: CoroutineDispatcher = Dispatchers.IO
+    fetch: ((String) -> String)? = null,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    timeoutMillis: Int = 15_000
 ) : TransitRepository {
+    private val request: (String) -> String = fetch ?: { httpGet(it, timeoutMillis) }
 
     override suspend fun routes(query: String): List<Route> {
         val search = if (query.isEmpty()) emptyMap() else mapOf("q" to query)
         return allPages("/api/routes", search) {
             Route(
-                uuid = it.getString("uuid"),
-                code = it.getString("code"),
-                name = it.getString("name"),
-                originName = it.getString("origin_name"),
-                destinationName = it.getString("destination_name")
+                uuid = it.text("uuid"),
+                code = it.text("code"),
+                name = it.text("name"),
+                originName = it.text("origin_name"),
+                destinationName = it.text("destination_name")
             )
         }
     }
 
     override suspend fun stops(routeUuid: String): List<Stop> =
         allPages("/api/routes/${encode(routeUuid)}/stops") {
-            Stop(it.getString("uuid"), it.getString("name"), it.getInt("rank"))
+            Stop(it.text("uuid"), it.text("name"), it.getInt("rank"))
         }
 
     override suspend fun departures(routeUuid: String, dayType: DayType): List<Departure> {
@@ -85,10 +91,10 @@ class ApiTransitRepository(
             mapOf("day_type" to dayType.apiValue)
         ) {
             Departure(
-                uuid = it.getString("uuid"),
+                uuid = it.text("uuid"),
                 stopUuid = it.optionalString("stop_uuid"),
                 busType = it.optionalString("bus_type_uuid")?.let(busTypes::get),
-                time = time(it.getString("departure_time"))
+                time = time(it.text("departure_time"))
             )
         }
     }
@@ -98,11 +104,11 @@ class ApiTransitRepository(
         val order = busTypes.values.toList()
         return allPages("/api/routes/${encode(routeUuid)}/fares") {
             Fare(
-                uuid = it.getString("uuid"),
-                originStopUuid = it.getString("origin_stop_uuid"),
-                destinationStopUuid = it.getString("destination_stop_uuid"),
-                busType = busTypes[it.getString("bus_type_uuid")],
-                regularAmount = it.getString("regular_amount"),
+                uuid = it.text("uuid"),
+                originStopUuid = it.text("origin_stop_uuid"),
+                destinationStopUuid = it.text("destination_stop_uuid"),
+                busType = busTypes[it.text("bus_type_uuid")],
+                regularAmount = it.text("regular_amount"),
                 discountedAmount = it.optionalString("discounted_amount")
             )
         }.sortedBy { order.indexOf(it.busType) }
@@ -110,9 +116,12 @@ class ApiTransitRepository(
 
     /** Bus type names by uuid, in the order the API lists them. */
     private suspend fun busTypes(): Map<String, String> =
-        allPages("/api/bus-types") { it.getString("uuid") to it.getString("name") }.toMap()
+        allPages("/api/bus-types") { it.text("uuid") to it.text("name") }.toMap()
 
-    /** Follows next_cursor until the list is complete. */
+    /**
+     * Follows next_cursor until the list is complete. A record that appears twice is kept once,
+     * because pages can overlap when the data changes between requests.
+     */
     private suspend fun <T> allPages(
         path: String,
         query: Map<String, String> = emptyMap(),
@@ -120,20 +129,25 @@ class ApiTransitRepository(
     ): List<T> = withContext(dispatcher) {
         val filters = query.entries.joinToString("") { "&${it.key}=${encode(it.value)}" }
         val result = mutableListOf<T>()
+        val seenItems = mutableSetOf<String>()
+        val seenCursors = mutableSetOf<String>()
         var cursor: String? = null
         do {
             val next = cursor?.let { "&cursor=${encode(it)}" } ?: ""
-            val body = fetch("$baseUrl$path?limit=100$filters$next")
+            val body = request("$baseUrl$path?limit=100$filters$next")
             try {
                 val data = data(body)
                 val items = data.getJSONArray("items")
                 for (i in 0 until items.length()) {
-                    result += parse(items.getJSONObject(i))
+                    val item = items.getJSONObject(i)
+                    if (seenItems.add(item.text("uuid"))) result += parse(item)
                 }
                 cursor = data.optionalString("next_cursor")
             } catch (e: JSONException) {
-                throw IOException("Unexpected response from the server", e)
+                throw BadReplyException(e)
             }
+            // A cursor seen before would loop forever.
+            cursor?.let { if (!seenCursors.add(it)) throw BadReplyException() }
         } while (cursor != null)
         result
     }
@@ -141,10 +155,14 @@ class ApiTransitRepository(
     private fun data(body: String): JSONObject {
         val envelope = JSONObject(body)
         val feedback = envelope.getJSONObject("feedback")
-        val opCode = feedback.getString("opCode")
-        if (opCode != "OK") throw ApiException(opCode, feedback.getString("message"))
+        val opCode = feedback.text("opCode")
+        if (opCode != "OK") throw ApiException(opCode, feedback.text("message"))
         return envelope.getJSONObject("data")
     }
+
+    /** Android's getString turns a JSON null into the word "null", so reject it here. */
+    private fun JSONObject.text(name: String): String =
+        if (isNull(name)) throw JSONException("Missing $name") else getString(name)
 
     private fun JSONObject.optionalString(name: String): String? =
         if (isNull(name)) null else getString(name)
@@ -152,23 +170,23 @@ class ApiTransitRepository(
     private fun time(value: String): LocalTime = try {
         LocalTime.parse(value)
     } catch (e: DateTimeParseException) {
-        throw IOException("Unexpected response from the server", e)
+        throw BadReplyException(e)
     }
 
     private fun encode(value: String) = URLEncoder.encode(value, "UTF-8")
 }
 
 /** Returns the body for error statuses too, because it carries the opCode and message. */
-private fun httpGet(url: String): String {
+private fun httpGet(url: String, timeoutMillis: Int): String {
     val connection = URL(url).openConnection() as HttpURLConnection
     try {
-        connection.connectTimeout = 15_000
-        connection.readTimeout = 15_000
+        connection.connectTimeout = timeoutMillis
+        connection.readTimeout = timeoutMillis
         connection.setRequestProperty("Accept", "application/json")
         val stream = if (connection.responseCode < 400) {
             connection.inputStream
         } else {
-            connection.errorStream ?: throw IOException("HTTP ${connection.responseCode}")
+            connection.errorStream ?: throw BadReplyException()
         }
         return stream.bufferedReader().use { it.readText() }
     } finally {

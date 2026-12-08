@@ -1,8 +1,10 @@
 package com.dasaka.sentri.ui.browse
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dasaka.sentri.data.ApiException
+import com.dasaka.sentri.data.BadReplyException
 import com.dasaka.sentri.data.DayType
 import com.dasaka.sentri.data.Departure
 import com.dasaka.sentri.data.Fare
@@ -24,8 +26,11 @@ sealed interface Loadable<out T> {
     data object Loading : Loadable<Nothing>
     data class Loaded<T>(val items: List<T>) : Loadable<T>
 
-    /** [message] is the server's text, or null when the server could not be reached. */
-    data class Failed(val message: String?) : Loadable<Nothing>
+    /**
+     * [message] is the server's text. Without one, [badReply] tells an unreadable reply apart
+     * from a server that could not be reached.
+     */
+    data class Failed(val message: String?, val badReply: Boolean = false) : Loadable<Nothing>
 }
 
 data class BrowseState(
@@ -61,9 +66,11 @@ interface BrowseActions {
 
 class BrowseViewModel(
     private val repository: TransitRepository,
+    // Brings the rider back to the same place after Android ends the app in the background.
+    private val saved: SavedStateHandle = SavedStateHandle(),
     private val today: () -> DayOfWeek = { LocalDate.now(ZoneId.of("Asia/Manila")).dayOfWeek }
 ) : ViewModel(), BrowseActions {
-    private val mutableState = MutableStateFlow(BrowseState())
+    private val mutableState = MutableStateFlow(restore())
     val state: StateFlow<BrowseState> = mutableState.asStateFlow()
 
     // Each load cancels the one before it, so a slow old answer cannot replace a newer one.
@@ -74,14 +81,15 @@ class BrowseViewModel(
 
     init {
         loadRoutes()
+        if (mutableState.value.selected != null) loadRoute()
     }
 
     override fun changeQuery(query: String) {
-        mutableState.update { it.copy(query = query.take(MAX_SEARCH_LENGTH)) }
+        change { it.copy(query = query.take(MAX_SEARCH_LENGTH)) }
     }
 
     override fun search() {
-        mutableState.update { it.copy(searched = searchTerm(it.query)) }
+        change { it.copy(searched = searchTerm(it.query)) }
         loadRoutes()
     }
 
@@ -101,7 +109,7 @@ class BrowseViewModel(
     }
 
     override fun openRoute(route: Route) {
-        mutableState.update {
+        change {
             it.copy(
                 selected = route,
                 dayType = defaultDayType(today()),
@@ -109,6 +117,10 @@ class BrowseViewModel(
                 alighting = null
             )
         }
+        loadRoute()
+    }
+
+    private fun loadRoute() {
         loadStops()
         loadDepartures()
         loadFares()
@@ -118,7 +130,7 @@ class BrowseViewModel(
         stopsJob?.cancel()
         departuresJob?.cancel()
         faresJob?.cancel()
-        mutableState.update { it.copy(selected = null) }
+        change { it.copy(selected = null) }
     }
 
     override fun loadStops() {
@@ -127,12 +139,20 @@ class BrowseViewModel(
         mutableState.update { it.copy(stops = Loadable.Loading) }
         stopsJob = viewModelScope.launch {
             val stops = load { repository.stops(route.uuid).sortedBy { it.rank } }
-            mutableState.update { it.copy(stops = stops) }
+            change { state ->
+                if (stops !is Loadable.Loaded) return@change state.copy(stops = stops)
+                // A chosen stop that is no longer on the route is cleared.
+                state.copy(
+                    stops = stops,
+                    boarding = stops.items.find { it.uuid == state.boarding?.uuid },
+                    alighting = stops.items.find { it.uuid == state.alighting?.uuid }
+                )
+            }
         }
     }
 
     override fun chooseDayType(dayType: DayType) {
-        mutableState.update { it.copy(dayType = dayType) }
+        change { it.copy(dayType = dayType) }
         loadDepartures()
     }
 
@@ -158,17 +178,49 @@ class BrowseViewModel(
     }
 
     override fun chooseBoarding(stop: Stop) {
-        mutableState.update { it.copy(boarding = stop) }
+        change { it.copy(boarding = stop) }
     }
 
     override fun chooseAlighting(stop: Stop) {
-        mutableState.update { it.copy(alighting = stop) }
+        change { it.copy(alighting = stop) }
     }
+
+    /** Updates the state and remembers the rider's choices. */
+    private fun change(transform: (BrowseState) -> BrowseState) {
+        mutableState.update(transform)
+        val state = mutableState.value
+        saved["query"] = state.query
+        saved["searched"] = state.searched
+        saved["route"] = state.selected?.run {
+            arrayListOf(uuid, code, name, originName, destinationName)
+        }
+        saved["dayType"] = state.dayType.name
+        saved["boarding"] = state.boarding?.saved()
+        saved["alighting"] = state.alighting?.saved()
+    }
+
+    private fun restore() = BrowseState(
+        query = saved["query"] ?: "",
+        searched = saved["searched"] ?: "",
+        selected = saved.get<ArrayList<String>>("route")?.let {
+            Route(it[0], it[1], it[2], it[3], it[4])
+        },
+        dayType = saved.get<String>("dayType")?.let(DayType::valueOf) ?: DayType.WEEKDAY,
+        boarding = stop("boarding"),
+        alighting = stop("alighting")
+    )
+
+    private fun Stop.saved() = arrayListOf(uuid, name, rank.toString())
+
+    private fun stop(key: String): Stop? =
+        saved.get<ArrayList<String>>(key)?.let { Stop(it[0], it[1], it[2].toInt()) }
 
     private suspend fun <T> load(block: suspend () -> List<T>): Loadable<T> = try {
         Loadable.Loaded(block())
     } catch (e: ApiException) {
         Loadable.Failed(e.message)
+    } catch (e: BadReplyException) {
+        Loadable.Failed(null, badReply = true)
     } catch (e: IOException) {
         Loadable.Failed(null)
     }
