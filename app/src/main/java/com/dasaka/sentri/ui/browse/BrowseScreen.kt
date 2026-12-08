@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -121,12 +120,13 @@ private fun SearchBar(state: BrowseState, actions: BrowseActions) {
         focus.clearFocus()
         actions.search()
     }
-    Row(
+    // The button sits below the field, so large text has the full width.
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = Alignment.End
     ) {
         OutlinedTextField(
             value = state.query,
@@ -135,7 +135,7 @@ private fun SearchBar(state: BrowseState, actions: BrowseActions) {
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { search() }),
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.fillMaxWidth()
         )
         Button(onClick = search) { Text(stringResource(R.string.search)) }
     }

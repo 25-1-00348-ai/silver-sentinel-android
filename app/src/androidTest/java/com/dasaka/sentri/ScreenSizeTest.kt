@@ -2,8 +2,14 @@ package com.dasaka.sentri
 
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.then
+import androidx.compose.ui.text.TextLayoutResult
+import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -73,6 +79,27 @@ class ScreenSizeTest {
         compose.onNodeWithTag(ROUTE_DETAIL_TAG)
             .performScrollToNode(hasText("Listed fare. It does not include rider reports."))
         compose.onNodeWithText("Regular: ₱25.00", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /** Beside the button the label wrapped onto two lines and was cut off. */
+    @Test
+    fun theSearchLabelStaysOnOneLineWithLargeText() {
+        val viewModel = BrowseViewModel(FakeRepository)
+        compose.setContent {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.ForcedSize(DpSize(360.dp, 640.dp)) then
+                    DeviceConfigurationOverride.FontScale(2f)
+            ) {
+                val state by viewModel.state.collectAsState()
+                BrowseScreen(state, viewModel)
+            }
+        }
+
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("Search routes", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+
+        assertEquals(1, layouts.single().lineCount)
     }
 
     @Test

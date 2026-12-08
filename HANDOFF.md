@@ -15,8 +15,8 @@ Guest route search, stops, departures and fares from the API. No storage, sign-i
 | Build | AGP 9.1.1, Gradle 9.3.1, Kotlin 2.2.10, Compose BOM 2026.06.01 |
 | UI | `MainActivity.kt`, `ui/browse/`, `ui/theme/Theme.kt`; data in `data/` |
 | Checked | `assembleDebug`, `testDebugUnitTest`, `compileDebugAndroidTestKotlin`, `lintDebug` passed |
-| Run on a device | Infinix X6837, Android 13: 20 instrumented tests passed |
-| Not checked | Any route with real data; API 26 and 36; TalkBack; large text by eye; release build; clean clone |
+| Run on a device | 21 instrumented tests passed on API 26 and 36 emulators; 20 on Infinix X6837, Android 13 |
+| Not checked | Any route with real data; latest layout on the phone; TalkBack; release build; clean clone |
 
 ## Build
 
@@ -43,7 +43,7 @@ Needs the Android SDK (`sdk.dir` in `local.properties`) and a JDK.
 
 ## Before the next milestone
 
-1. Run the instrumented tests on API 26 and 36 (they pass on Android 13).
+1. Run the instrumented tests on the phone again after the search layout change.
 2. Load route data (the deployed database has none).
 3. Confirm the application ID.
 4. Add location permission only with the feature that uses it.
