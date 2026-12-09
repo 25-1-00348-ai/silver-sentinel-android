@@ -7,6 +7,7 @@ import com.dasaka.sentri.data.Stop
 import java.time.DayOfWeek
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /** The server reads at most this many characters of a search. */
@@ -28,6 +29,10 @@ fun originDepartures(departures: List<Departure>, stops: List<Stop>): List<Depar
         .filter { it.stopUuid == null || it.stopUuid == origin }
         .sortedBy { it.time }
 }
+
+/** The next listed departure at or after [now], or null when the last one has left. */
+fun nextDeparture(departures: List<Departure>, now: LocalTime): Departure? =
+    departures.filter { it.time >= now.truncatedTo(ChronoUnit.MINUTES) }.minByOrNull { it.time }
 
 fun timeLabel(time: LocalTime): String =
     time.format(DateTimeFormatter.ofPattern("h:mm a", Locale.US))

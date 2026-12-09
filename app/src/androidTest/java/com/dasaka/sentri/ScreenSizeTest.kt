@@ -69,6 +69,7 @@ class ScreenSizeTest {
         }
         compose.onNodeWithText("Test route").performClick()
 
+        compose.onNodeWithText("Fare").performClick()
         compose.onNodeWithTag(ROUTE_DETAIL_TAG)
             .performScrollToNode(hasText("Get off at: choose a stop"))
         compose.onNodeWithTag(BOARDING_TAG).performClick()

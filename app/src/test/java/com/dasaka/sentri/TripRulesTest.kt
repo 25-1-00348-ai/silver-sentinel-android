@@ -7,6 +7,7 @@ import com.dasaka.sentri.data.Stop
 import com.dasaka.sentri.ui.browse.Trip
 import com.dasaka.sentri.ui.browse.defaultDayType
 import com.dasaka.sentri.ui.browse.faresFor
+import com.dasaka.sentri.ui.browse.nextDeparture
 import com.dasaka.sentri.ui.browse.originDepartures
 import com.dasaka.sentri.ui.browse.searchTerm
 import com.dasaka.sentri.ui.browse.timeLabel
@@ -48,6 +49,17 @@ class TripRulesTest {
         val result = originDepartures(all, listOf(first, middle, last))
 
         assertEquals(listOf("early", "late"), result.map { it.uuid })
+    }
+
+    @Test
+    fun theNextDepartureIncludesTheCurrentMinute() {
+        val six = Departure("six", null, null, LocalTime.of(6, 0))
+        val eight = Departure("eight", null, null, LocalTime.of(8, 0))
+        val all = listOf(eight, six)
+
+        assertEquals(six, nextDeparture(all, LocalTime.of(6, 0, 30)))
+        assertEquals(eight, nextDeparture(all, LocalTime.of(6, 1)))
+        assertEquals(null, nextDeparture(all, LocalTime.of(8, 1)))
     }
 
     @Test

@@ -12,8 +12,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -83,6 +81,8 @@ class BrowseStatesTest {
 
     private fun openRoute() = compose.onNodeWithText("Test route").performClick()
 
+    private fun openTab(name: String) = compose.onNodeWithText(name).performClick()
+
     private fun scrollTo(text: String) {
         compose.onNodeWithTag(ROUTE_DETAIL_TAG).performScrollToNode(hasText(text))
     }
@@ -93,6 +93,7 @@ class BrowseStatesTest {
     }
 
     private fun chooseTrip() {
+        openTab("Fare")
         scrollTo("Get off at: choose a stop")
         choose(BOARDING_TAG, "s1")
         choose(ALIGHTING_TAG, "s2")
@@ -143,6 +144,7 @@ class BrowseStatesTest {
         repository.fares = { throw IOException("offline") }
         show()
         openRoute()
+        openTab("Fare")
         scrollTo(offline)
 
         repository.fares = working
@@ -172,7 +174,9 @@ class BrowseStatesTest {
         show()
         openRoute()
 
+        openTab("Stops")
         compose.onNodeWithText("No stops on this route yet.").assertIsDisplayed()
+        openTab("Fare")
         scrollTo("Fares appear when the stops are loaded.")
     }
 
@@ -190,8 +194,7 @@ class BrowseStatesTest {
         show()
         openRoute()
 
-        scrollTo("Fares appear when the stops are loaded.")
-
+        compose.onNodeWithContentDescription("Loading").assertIsDisplayed()
         compose.onNodeWithText(noDepartures).assertDoesNotExist()
     }
 
@@ -202,12 +205,11 @@ class BrowseStatesTest {
         repository.stops = { throw IOException("offline") }
         show()
         openRoute()
-        scrollTo("Fares appear when the stops are loaded.")
+        scrollTo(offline)
         compose.onNodeWithText(noDepartures).assertDoesNotExist()
 
         repository.stops = working
-        // Both the stops and the departures sections offer the same retry.
-        compose.onAllNodesWithText("Try again").onFirst().performClick()
+        compose.onNodeWithText("Try again").performClick()
 
         scrollTo("6:00 AM")
         compose.onNodeWithText("6:00 AM").assertIsDisplayed()
@@ -229,12 +231,16 @@ class BrowseStatesTest {
         show()
         compose.onNodeWithText("Search").assertTouchTarget()
         openRoute()
-        compose.onNodeWithText("Back").assertTouchTarget()
-        compose.onNodeWithText("Stops")
+        compose.onNodeWithContentDescription("Back").assertTouchTarget()
+        listOf("Times", "Fare", "Stops").forEach {
+            compose.onNodeWithText(it).assertTouchTarget()
+        }
+        compose.onNodeWithText("Departures from A")
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
 
         scrollTo("Weekday")
         compose.onNodeWithText("Weekday").assertTouchTarget()
+        openTab("Fare")
         scrollTo("Get off at: choose a stop")
         compose.onNodeWithTag(BOARDING_TAG).assertTouchTarget()
         compose.onNodeWithTag(ALIGHTING_TAG).assertTouchTarget()
