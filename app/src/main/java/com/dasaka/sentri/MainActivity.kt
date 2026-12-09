@@ -11,6 +11,10 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.dasaka.sentri.data.AppData
+import com.dasaka.sentri.data.ApiAccountRepository
+import com.dasaka.sentri.data.GoogleIdTokenSource
+import com.dasaka.sentri.ui.account.AccountScreen
+import com.dasaka.sentri.ui.account.AccountViewModel
 import com.dasaka.sentri.ui.browse.BrowseScreen
 import com.dasaka.sentri.ui.browse.BrowseViewModel
 import com.dasaka.sentri.ui.theme.SentriTheme
@@ -24,13 +28,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val accountViewModel: AccountViewModel by viewModels {
+        viewModelFactory { initializer { AccountViewModel(ApiAccountRepository(BuildConfig.API_BASE_URL)) } }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Needs this Activity to show Google's account sheet.
+        val idTokens = GoogleIdTokenSource(this, BuildConfig.GOOGLE_WEB_CLIENT_ID)
+        accountViewModel.start(idTokens)
         setContent {
             SentriTheme {
                 val state by viewModel.state.collectAsState()
-                BrowseScreen(state, viewModel, demoData = AppData.isDemo)
+                val account by accountViewModel.state.collectAsState()
+                BrowseScreen(
+                    state,
+                    viewModel,
+                    demoData = AppData.isDemo,
+                    account = { AccountScreen(account, accountViewModel, idTokens) }
+                )
             }
         }
     }

@@ -192,6 +192,28 @@ class BrowseScreenTest {
     }
 
     @Test
+    fun theAccountTabOnlyAppearsWhenThereIsAnAccountPage() {
+        val viewModel = BrowseViewModel(FakeRepository)
+        compose.setContent {
+            val state by viewModel.state.collectAsState()
+            BrowseScreen(state, viewModel, account = { androidx.compose.material3.Text("Account body") })
+        }
+
+        compose.onNodeWithText("Account").performClick()
+        compose.onNodeWithText("Account body").assertIsDisplayed()
+
+        compose.onNodeWithText("Home").performClick()
+        compose.onNodeWithText("Test route").assertIsDisplayed()
+    }
+
+    @Test
+    fun withoutAnAccountPageThereIsNoAccountTab() {
+        show()
+
+        compose.onNodeWithText("Account").assertDoesNotExist()
+    }
+
+    @Test
     fun theDemoNoticeStaysOnEveryPage() {
         showWithDemoNoticeAt(LocalDateTime.of(2026, 12, 7, 5, 30))
         val notice = "Demo data. Not real times or fares."
