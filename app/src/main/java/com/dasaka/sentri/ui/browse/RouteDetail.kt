@@ -1,5 +1,6 @@
 package com.dasaka.sentri.ui.browse
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,17 +25,19 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -46,10 +49,15 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.dasaka.sentri.R
 import com.dasaka.sentri.data.DayType
 import com.dasaka.sentri.data.Departure
 import com.dasaka.sentri.data.Fare
+import com.dasaka.sentri.data.LiveEntry
+import com.dasaka.sentri.data.LiveValue
 import com.dasaka.sentri.data.Route
 import com.dasaka.sentri.data.Stop
 import java.time.LocalDateTime
@@ -60,7 +68,10 @@ const val ROUTE_DETAIL_TAG = "route_detail"
 const val BOARDING_TAG = "boarding"
 const val ALIGHTING_TAG = "alighting"
 
-private val TABS = listOf(R.string.tab_times, R.string.tab_fare, R.string.tab_stops)
+/** Live entries refresh this often while the Live tab is open (the spec asks for 30 to 60 s). */
+const val LIVE_POLL_MILLIS = 45_000L
+
+private val TABS = listOf(R.string.tab_live, R.string.tab_times, R.string.tab_fare, R.string.tab_stops)
 
 /** Each tab is one scrolling list, so large text and small screens can reach everything. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -69,7 +80,8 @@ fun RouteDetail(
     route: Route,
     state: BrowseState,
     actions: BrowseActions,
-    clock: () -> LocalDateTime
+    clock: () -> LocalDateTime,
+    livePollMillis: Long = LIVE_POLL_MILLIS
 ) {
     var tab by rememberSaveable(route.uuid) { mutableIntStateOf(0) }
     // Moves on while the screen is open, so a departed bus stops being "next".
@@ -79,8 +91,9 @@ fun RouteDetail(
             value = clock()
         }
     }
+    if (tab == 0) PollWhileVisible(livePollMillis, actions::refreshLive)
     Column(Modifier.fillMaxSize()) {
-        PrimaryTabRow(selectedTabIndex = tab) {
+        PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
             TABS.forEachIndexed { index, label ->
                 Tab(
                     selected = tab == index,
@@ -98,13 +111,126 @@ fun RouteDetail(
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
                 when (tab) {
-                    0 -> departuresSection(route, state, actions, now)
-                    1 -> fareSection(state, actions)
+                    0 -> liveSection(state, actions)
+                    1 -> departuresSection(route, state, actions, now)
+                    2 -> fareSection(state, actions)
                     else -> stopsSection(state, actions)
                 }
             }
         }
     }
+}
+
+/** Reloads on a timer, only while the screen is visible, so nothing runs in the background. */
+@Composable
+private fun PollWhileVisible(intervalMillis: Long, refresh: () -> Unit) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val latest by rememberUpdatedState(refresh)
+    LaunchedEffect(lifecycle, intervalMillis) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(intervalMillis)
+                latest()
+            }
+        }
+    }
+}
+
+private fun LazyListScope.liveSection(state: BrowseState, actions: BrowseActions) {
+    item {
+        Heading(stringResource(R.string.live_title))
+        Note(stringResource(R.string.live_note))
+    }
+    when (val live = state.live) {
+        Loadable.Loading -> item { LoadingBlock() }
+        is Loadable.Failed -> item { FailedBlock(live, actions::loadLive) }
+        is Loadable.Loaded -> if (live.items.isEmpty()) {
+            item {
+                MessageBlock(
+                    stringResource(R.string.live_empty),
+                    stringResource(R.string.retry),
+                    actions::loadLive
+                )
+            }
+        } else {
+            val stopNames = (state.stops as? Loadable.Loaded)?.items.orEmpty()
+                .associate { it.uuid to it.name }
+            items(live.items, key = { "live-${it.uuid}" }) { entry ->
+                LiveCard(entry, entry.stopUuid?.let(stopNames::get))
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveCard(entry: LiveEntry, stopName: String?) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            // One item for a screen reader, instead of a handful of loose texts.
+            .semantics(mergeDescendants = true) {}
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                stringResource(liveLabel(entry.value)),
+                style = MaterialTheme.typography.titleMedium
+            )
+            val where = listOfNotNull(
+                stopName?.let { stringResource(R.string.live_at, it) },
+                entry.busType
+            )
+            if (where.isNotEmpty()) Text(where.joinToString(" · "))
+            Text(
+                stringResource(R.string.live_reported, ageText(ageOf(entry.ageSeconds))),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            // Words, not only color, say how far to trust an entry.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (entry.verified) {
+                    Badge(R.string.live_verified, filled = true)
+                } else {
+                    Badge(R.string.live_unconfirmed, filled = false)
+                }
+                if (entry.stale) Badge(R.string.live_stale, filled = false)
+            }
+            if (entry.stale) Text(stringResource(R.string.live_stale_note))
+        }
+    }
+}
+
+@Composable
+private fun Badge(label: Int, filled: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = if (filled) colors.primaryContainer else colors.surface,
+        contentColor = if (filled) colors.onPrimaryContainer else colors.onSurface,
+        border = if (filled) null else BorderStroke(1.dp, colors.outline)
+    ) {
+        Text(
+            stringResource(label),
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
+private fun liveLabel(value: LiveValue): Int = when (value) {
+    LiveValue.ARRIVED_NOW -> R.string.live_arrived_now
+    LiveValue.DELAYED -> R.string.live_delayed
+    LiveValue.NOT_COMING -> R.string.live_not_coming
+    LiveValue.SEATS_AVAILABLE -> R.string.live_seats_available
+    LiveValue.STANDING_ROOM_ONLY -> R.string.live_standing_room_only
+    LiveValue.FULL -> R.string.live_full
+}
+
+@Composable
+private fun ageText(age: Age): String = when (age) {
+    Age.JustNow -> stringResource(R.string.age_just_now)
+    is Age.Minutes -> stringResource(R.string.age_minutes, age.count)
+    is Age.Hours -> stringResource(R.string.age_hours, age.count)
+    is Age.Days -> stringResource(R.string.age_days, age.count)
 }
 
 private fun LazyListScope.stopsSection(state: BrowseState, actions: BrowseActions) {

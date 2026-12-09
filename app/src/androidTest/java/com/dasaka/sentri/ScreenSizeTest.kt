@@ -23,6 +23,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dasaka.sentri.data.DayType
 import com.dasaka.sentri.data.Departure
 import com.dasaka.sentri.data.Fare
+import com.dasaka.sentri.data.LiveEntry
 import com.dasaka.sentri.data.Route
 import com.dasaka.sentri.data.Stop
 import com.dasaka.sentri.data.TransitRepository
@@ -57,6 +58,8 @@ class ScreenSizeTest {
 
         override suspend fun fares(routeUuid: String) =
             listOf(Fare("f1", "s1", "s2", "Ordinary", "25.00", "20.00"))
+
+        override suspend fun live(routeUuid: String) = emptyList<LiveEntry>()
     }
 
     private fun fareIsReachableAt(size: DpSize) {

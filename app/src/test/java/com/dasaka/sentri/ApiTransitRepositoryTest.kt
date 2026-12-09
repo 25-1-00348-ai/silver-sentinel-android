@@ -5,6 +5,7 @@ import com.dasaka.sentri.data.ApiTransitRepository
 import com.dasaka.sentri.data.BadReplyException
 import com.dasaka.sentri.data.DayType
 import com.dasaka.sentri.data.Departure
+import com.dasaka.sentri.data.LiveValue
 import java.time.LocalTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -69,6 +70,59 @@ class ApiTransitRepositoryTest {
             urls.last()
         )
         assertEquals(Departure("d1", null, "Air-conditioned", LocalTime.of(6, 30)), result)
+    }
+
+    private fun live(id: String, type: String, value: String, stale: Boolean, age: Int,
+                     status: String = "Verified") =
+        """{"uuid":"$id","type":"$type","stop_uuid":"s1","bus_type_uuid":"b1",
+            "arrival_status":${if (type == "arrival") "\"$value\"" else "null"},
+            "occupancy_level":${if (type == "occupancy") "\"$value\"" else "null"},
+            "confidence":"high","source":"crowd","report_uuid":"x","status":"$status",
+            "stale":$stale,"age_seconds":$age,"freshness_seconds":900,
+            "last_reported_at":"2026-12-09T03:00:00Z"}"""
+
+    @Test
+    fun readsLiveEntriesFreshFirstAndSkipsFares() = runBlocking {
+        val urls = mutableListOf<String>()
+        val entries = live("old", "occupancy", "full", stale = true, age = 2400) + "," +
+            live("fare", "fare", "x", stale = false, age = 5) + "," +
+            live("new", "arrival", "delayed", stale = false, age = 90, status = "Unconfirmed")
+        val result = repository { url ->
+            urls += url
+            if ("bus-types" in url) busTypes else page(entries, "null")
+        }.live("r1")
+
+        assertEquals("https://example.test/api/routes/r1/live?limit=100", urls.last())
+        assertEquals(listOf("new", "old"), result.map { it.uuid })
+        assertEquals(LiveValue.DELAYED, result[0].value)
+        assertEquals(false, result[0].verified)
+        assertEquals("Ordinary", result[0].busType)
+        assertEquals(true, result[1].stale)
+        assertEquals(2400L, result[1].ageSeconds)
+    }
+
+    @Test
+    fun anUnknownLiveValueIsABadReply() {
+        val entry = live("x", "arrival", "teleported", stale = false, age = 1)
+
+        assertThrows(BadReplyException::class.java) {
+            runBlocking {
+                repository { url -> if ("bus-types" in url) busTypes else page(entry, "null") }
+                    .live("r1")
+            }
+        }
+    }
+
+    @Test
+    fun aValueFromTheOtherKindOfReportIsABadReply() {
+        val entry = live("x", "arrival", "full", stale = false, age = 1)
+
+        assertThrows(BadReplyException::class.java) {
+            runBlocking {
+                repository { url -> if ("bus-types" in url) busTypes else page(entry, "null") }
+                    .live("r1")
+            }
+        }
     }
 
     @Test

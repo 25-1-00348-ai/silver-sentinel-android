@@ -61,7 +61,8 @@ fun BrowseScreen(
     state: BrowseState,
     actions: BrowseActions,
     demoData: Boolean = false,
-    clock: () -> LocalDateTime = ::manilaNow
+    clock: () -> LocalDateTime = ::manilaNow,
+    livePollMillis: Long = LIVE_POLL_MILLIS
 ) {
     val selected = state.selected
     var about by rememberSaveable { mutableStateOf(false) }
@@ -108,7 +109,7 @@ fun BrowseScreen(
         ) {
             if (demoData) DemoBanner()
             when {
-                selected != null -> RouteDetail(selected, state, actions, clock)
+                selected != null -> RouteDetail(selected, state, actions, clock, livePollMillis)
                 about -> AboutScreen()
                 else -> Home(state, actions)
             }

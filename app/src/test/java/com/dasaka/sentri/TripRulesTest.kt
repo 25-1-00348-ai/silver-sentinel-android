@@ -4,7 +4,9 @@ import com.dasaka.sentri.data.DayType
 import com.dasaka.sentri.data.Departure
 import com.dasaka.sentri.data.Fare
 import com.dasaka.sentri.data.Stop
+import com.dasaka.sentri.ui.browse.Age
 import com.dasaka.sentri.ui.browse.Trip
+import com.dasaka.sentri.ui.browse.ageOf
 import com.dasaka.sentri.ui.browse.defaultDayType
 import com.dasaka.sentri.ui.browse.faresFor
 import com.dasaka.sentri.ui.browse.nextDeparture
@@ -60,6 +62,16 @@ class TripRulesTest {
         assertEquals(six, nextDeparture(all, LocalTime.of(6, 0, 30)))
         assertEquals(eight, nextDeparture(all, LocalTime.of(6, 1)))
         assertEquals(null, nextDeparture(all, LocalTime.of(8, 1)))
+    }
+
+    @Test
+    fun anAgeUsesTheLargestWholeUnit() {
+        assertEquals(Age.JustNow, ageOf(0))
+        assertEquals(Age.JustNow, ageOf(59))
+        assertEquals(Age.Minutes(1), ageOf(60))
+        assertEquals(Age.Minutes(59), ageOf(3_599))
+        assertEquals(Age.Hours(1), ageOf(3_600))
+        assertEquals(Age.Days(2), ageOf(2 * 86_400L + 5))
     }
 
     @Test
