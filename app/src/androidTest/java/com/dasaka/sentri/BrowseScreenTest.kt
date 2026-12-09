@@ -22,6 +22,7 @@ import com.dasaka.sentri.ui.browse.BOARDING_TAG
 import com.dasaka.sentri.ui.browse.BrowseScreen
 import com.dasaka.sentri.ui.browse.BrowseViewModel
 import com.dasaka.sentri.ui.browse.ROUTE_DETAIL_TAG
+import java.time.LocalDateTime
 import java.time.LocalTime
 import org.junit.Rule
 import org.junit.Test
@@ -77,6 +78,7 @@ class BrowseScreenTest {
         scrollTo("6:00 AM")
         compose.onNodeWithText("6:00 AM").assertIsDisplayed()
 
+        compose.onNodeWithText("Fare").performClick()
         scrollTo("Get off at: choose a stop")
         choose(BOARDING_TAG, "s1")
         choose(ALIGHTING_TAG, "s2")
@@ -100,10 +102,46 @@ class BrowseScreenTest {
         compose.onNodeWithText("Test route").assertIsDisplayed()
     }
 
+    private fun showWithDemoNoticeAt(now: LocalDateTime) {
+        val viewModel = BrowseViewModel(FakeRepository, today = { now.dayOfWeek })
+        compose.setContent {
+            val state by viewModel.state.collectAsState()
+            BrowseScreen(state, viewModel, demoData = true, clock = { now })
+        }
+    }
+
+    @Test
+    fun theNextScheduledDepartureIsShownForToday() {
+        // A Monday, before the 6:00 departure.
+        showWithDemoNoticeAt(LocalDateTime.of(2026, 12, 7, 5, 30))
+        compose.onNodeWithText("Test route").performClick()
+
+        compose.onNodeWithText("Next scheduled: 6:00 AM").assertIsDisplayed()
+
+        compose.onNodeWithText("Saturday").performClick()
+        compose.onNodeWithText("Next scheduled: 6:00 AM").assertDoesNotExist()
+    }
+
+    @Test
+    fun theDemoNoticeStaysOnEveryPage() {
+        showWithDemoNoticeAt(LocalDateTime.of(2026, 12, 7, 5, 30))
+        val notice = "Demo data. Not real times or fares."
+        compose.onNodeWithText(notice).assertIsDisplayed()
+
+        compose.onNodeWithText("About").performClick()
+        compose.onNodeWithText("What Sentri does").assertIsDisplayed()
+        compose.onNodeWithText(notice).assertIsDisplayed()
+
+        compose.onNodeWithText("Home").performClick()
+        compose.onNodeWithText("Test route").performClick()
+        compose.onNodeWithText(notice).assertIsDisplayed()
+    }
+
     @Test
     fun choosingTheSameStopTwiceAsksForAnother() {
         show()
         compose.onNodeWithText("Test route").performClick()
+        compose.onNodeWithText("Fare").performClick()
         scrollTo("Get off at: choose a stop")
 
         choose(BOARDING_TAG, "s1")

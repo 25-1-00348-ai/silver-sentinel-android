@@ -27,6 +27,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Debug builds show built-in demo data; -Psentri.demoData=false uses the API.
+            val demoData = providers.gradleProperty("sentri.demoData").getOrElse("true")
+            buildConfigField("boolean", "DEMO_DATA", demoData)
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

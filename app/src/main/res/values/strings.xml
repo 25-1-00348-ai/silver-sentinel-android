@@ -19,7 +19,7 @@
     <string name="day_weekday">Weekday</string>
     <string name="day_saturday">Saturday</string>
     <string name="day_sunday_holiday">Sunday or holiday</string>
-    <string name="fare_title">Fare</string>
+    <string name="fare_title">Check a fare</string>
     <string name="boarding">Get on at: %1$s</string>
     <string name="alighting">Get off at: %1$s</string>
     <string name="choose_stop">choose a stop</string>
@@ -33,4 +33,22 @@
     <string name="fare_discounted_unlisted">Student, senior or PWD: not listed</string>
     <string name="fare_listed_note">Listed fare. It does not include rider reports.</string>
     <string name="bus_type_other">Other bus</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_about">About</string>
+    <string name="demo_banner">Demo data. Not real times or fares.</string>
+    <string name="home_heading">Where are you going?</string>
+    <string name="home_subheading">Buses between Ormoc and Baybay</string>
+    <string name="tab_times">Times</string>
+    <string name="tab_fare">Fare</string>
+    <string name="tab_stops">Stops</string>
+    <string name="next_departure">Next scheduled: %1$s</string>
+    <string name="next_departure_none">No more scheduled departures today.</string>
+    <string name="next_departure_note">From the listed schedule, not a live report.</string>
+    <string name="about_what_title">What Sentri does</string>
+    <string name="about_what">Sentri shows bus routes, stops, departure times and fares for the Ormoc to Baybay corridor, in both directions.</string>
+    <string name="about_data_title">About the information</string>
+    <string name="about_data">Times and fares are listed schedules. They are not live reports and can differ from what happens on the road.</string>
+    <string name="about_later_title">Not available yet</string>
+    <string name="about_later">Live arrivals and bus occupancy, sign-in, favorites and rider reports.</string>
+    <string name="about_version">Version %1$s</string>
 </resources>

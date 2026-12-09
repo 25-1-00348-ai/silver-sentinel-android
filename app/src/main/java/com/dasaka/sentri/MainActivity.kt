@@ -10,7 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.dasaka.sentri.data.ApiTransitRepository
+import com.dasaka.sentri.data.AppData
 import com.dasaka.sentri.ui.browse.BrowseScreen
 import com.dasaka.sentri.ui.browse.BrowseViewModel
 import com.dasaka.sentri.ui.theme.SentriTheme
@@ -19,10 +19,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: BrowseViewModel by viewModels {
         viewModelFactory {
             initializer {
-                BrowseViewModel(
-                    ApiTransitRepository(BuildConfig.API_BASE_URL),
-                    createSavedStateHandle()
-                )
+                BrowseViewModel(AppData.repository(), createSavedStateHandle())
             }
         }
     }
@@ -33,7 +30,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             SentriTheme {
                 val state by viewModel.state.collectAsState()
-                BrowseScreen(state, viewModel)
+                BrowseScreen(state, viewModel, demoData = AppData.isDemo)
             }
         }
     }
