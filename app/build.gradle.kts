@@ -7,11 +7,6 @@ plugins {
 val apiBaseUrl = providers.gradleProperty("sentri.apiBaseUrl")
     .getOrElse("https://silver-sentinel-api.vercel.app")
 
-// The Google OAuth *web* client id the API checks sign-in tokens against. It identifies the
-// project and is not a secret, but each developer sets their own:
-// -Psentri.googleWebClientId=... or in ~/.gradle/gradle.properties. Empty: sign-in says so.
-val googleWebClientId = providers.gradleProperty("sentri.googleWebClientId").getOrElse("")
-
 android {
     namespace = "com.dasaka.sentri"
     compileSdk {
@@ -27,7 +22,6 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
-        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -65,9 +59,6 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
-    implementation(libs.androidx.credentials)
-    implementation(libs.androidx.credentials.play.services.auth)
-    implementation(libs.googleid)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     testImplementation(libs.junit)
