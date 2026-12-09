@@ -6,9 +6,12 @@ import com.dasaka.sentri.data.BadReplyException
 import com.dasaka.sentri.data.IdTokenResult
 import com.dasaka.sentri.data.IdTokenSource
 import com.dasaka.sentri.data.Profile
+import com.dasaka.sentri.data.ResponseKind
 import com.dasaka.sentri.data.Session
 import com.dasaka.sentri.ui.account.Account
 import com.dasaka.sentri.ui.account.AccountViewModel
+import com.dasaka.sentri.ui.account.ResponseProblem
+import com.dasaka.sentri.ui.account.ResponseStatus
 import com.dasaka.sentri.ui.account.SignInError
 import com.dasaka.sentri.ui.account.SignInProblem
 import com.dasaka.sentri.ui.account.needsNotice
@@ -58,6 +61,14 @@ class AccountViewModelTest {
         override suspend fun requestDeletion(token: String) {
             calls += "delete:$token"
             profile = profile.copy(deletionRequested = true)
+        }
+
+        var respond: (String) -> Unit = {}
+
+        override suspend fun respond(token: String, reportUuid: String, kind: ResponseKind) {
+            calls += "respond:$token:$reportUuid:${kind.apiValue}"
+            if (token == rejectToken) throw ApiException("UNAUTHENTICATED", "Please sign in.")
+            respond.invoke(reportUuid)
         }
     }
 
@@ -257,6 +268,134 @@ class AccountViewModelTest {
         val signedIn = viewModel.state.value as Account.SignedIn
         assertTrue(signedIn.profile.deletionRequested)
         assertFalse(signedIn.busy)
+    }
+
+    private fun signedInWith(repository: FakeRepository): Pair<AccountViewModel, FakeSource> {
+        val source = FakeSource(token("g1"), IdTokenResult.Failed)
+        val viewModel = AccountViewModel(repository, notice)
+        viewModel.start(source)
+        return viewModel to source
+    }
+
+    @Test
+    fun stillTrueAndWrongAreSentWithTheSessionToken() {
+        val repository = FakeRepository(profile())
+        val (viewModel, source) = signedInWith(repository)
+
+        viewModel.respond(source, "r1", ResponseKind.CONFIRM)
+        viewModel.respond(source, "r2", ResponseKind.DISPUTE)
+
+        assertEquals(
+            mapOf(
+                "r1" to ResponseStatus.Done(ResponseKind.CONFIRM),
+                "r2" to ResponseStatus.Done(ResponseKind.DISPUTE)
+            ),
+            viewModel.responses.value
+        )
+        assertTrue("respond:tok-g1:r1:confirm" in repository.calls)
+        assertTrue("respond:tok-g1:r2:dispute" in repository.calls)
+    }
+
+    @Test
+    fun aGuestCannotRespond() {
+        val repository = FakeRepository(profile())
+        val viewModel = AccountViewModel(repository, notice)
+        val source = FakeSource(IdTokenResult.NoAccount, IdTokenResult.Failed)
+        viewModel.start(source)
+
+        viewModel.respond(source, "r1", ResponseKind.CONFIRM)
+
+        assertTrue(viewModel.responses.value.isEmpty())
+        assertTrue(repository.calls.none { it.startsWith("respond") })
+    }
+
+    @Test
+    fun theServersReasonsAreTurnedIntoProblems() {
+        val reasons = mapOf(
+            "OWN_REPORT" to ResponseProblem.OWN_REPORT,
+            "REPORT_STALE" to ResponseProblem.STALE,
+            "CONFLICT" to ResponseProblem.OPPOSITE,
+            "NOT_FOUND" to ResponseProblem.NOT_FOUND,
+            "CONSENT_REQUIRED" to ResponseProblem.CONSENT
+        )
+        reasons.forEach { (code, problem) ->
+            val repository = FakeRepository(profile())
+            repository.respond = { throw ApiException(code, "m") }
+            val (viewModel, source) = signedInWith(repository)
+
+            viewModel.respond(source, "r1", ResponseKind.CONFIRM)
+
+            assertEquals(ResponseStatus.Problem(problem), viewModel.responses.value["r1"])
+            // The rider stays signed in: only that one report had a problem.
+            assertTrue(viewModel.state.value is Account.SignedIn)
+        }
+    }
+
+    @Test
+    fun otherServerAndNetworkProblemsAreShownAndCanBeRetried() {
+        val repository = FakeRepository(profile())
+        val (viewModel, source) = signedInWith(repository)
+
+        repository.respond = { throw ApiException("RATE_LIMITED", "Slow down.") }
+        viewModel.respond(source, "r1", ResponseKind.CONFIRM)
+        assertEquals(
+            ResponseStatus.Problem(ResponseProblem.OTHER, "Slow down."),
+            viewModel.responses.value["r1"]
+        )
+
+        repository.respond = { throw IOException("offline") }
+        viewModel.respond(source, "r1", ResponseKind.CONFIRM)
+        assertEquals(ResponseStatus.Problem(ResponseProblem.OFFLINE), viewModel.responses.value["r1"])
+
+        repository.respond = {}
+        viewModel.respond(source, "r1", ResponseKind.DISPUTE)
+        assertEquals(
+            ResponseStatus.Done(ResponseKind.DISPUTE),
+            viewModel.responses.value["r1"]
+        )
+    }
+
+    @Test
+    fun anExpiredSessionSignsInSilentlyOnceBeforeResponding() {
+        val repository = FakeRepository(profile())
+        repository.rejectToken = "tok-g1"
+        repository.signIn = { id -> Session("tok-$id", false, profile()) }
+        val (viewModel, source) = signedInWith(repository)
+        source.silent = token("g2")
+
+        viewModel.respond(source, "r1", ResponseKind.CONFIRM)
+
+        assertEquals(ResponseStatus.Done(ResponseKind.CONFIRM), viewModel.responses.value["r1"])
+        assertEquals(
+            listOf("respond:tok-g1:r1:confirm", "signIn:g2", "respond:tok-g2:r1:confirm"),
+            repository.calls.filter { it.startsWith("respond") || it == "signIn:g2" }
+        )
+    }
+
+    @Test
+    fun ifGoogleWillNotSignInAgainRespondingSignsTheRiderOut() {
+        val repository = FakeRepository(profile())
+        repository.rejectToken = "tok-g1"
+        val (viewModel, source) = signedInWith(repository)
+        source.silent = IdTokenResult.NoAccount
+
+        viewModel.respond(source, "r1", ResponseKind.CONFIRM)
+
+        assertEquals(
+            Account.SignedOut(SignInError(SignInProblem.SESSION_ENDED)),
+            viewModel.state.value
+        )
+        assertTrue(viewModel.responses.value.isEmpty())
+    }
+
+    @Test
+    fun signingOutForgetsWhatTheRiderSaid() {
+        val (viewModel, source) = signedInWith(FakeRepository(profile()))
+        viewModel.respond(source, "r1", ResponseKind.CONFIRM)
+
+        viewModel.signOut(source)
+
+        assertTrue(viewModel.responses.value.isEmpty())
     }
 
     @Test

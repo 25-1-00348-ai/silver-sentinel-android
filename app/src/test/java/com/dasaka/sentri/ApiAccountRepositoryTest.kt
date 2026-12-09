@@ -5,6 +5,7 @@ import com.dasaka.sentri.data.ApiAccountRepository
 import com.dasaka.sentri.data.ApiException
 import com.dasaka.sentri.data.BadReplyException
 import com.dasaka.sentri.data.Call
+import com.dasaka.sentri.data.ResponseKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -101,6 +102,31 @@ class ApiAccountRepositoryTest {
 
         assertEquals("https://example.test/api/me/deletion", calls.single().url)
         assertEquals("POST", calls.single().method)
+    }
+
+    @Test
+    fun respondingSendsTheKindToTheReportAndSavedCountsAsSuccess() = runBlocking {
+        val repository = repository(ok("null", "SAVED"))
+
+        repository.respond("tok", "report-1", ResponseKind.CONFIRM)
+        repository.respond("tok", "report-1", ResponseKind.DISPUTE)
+
+        assertEquals("https://example.test/api/reports/report-1/responses", calls[0].url)
+        assertEquals("POST", calls[0].method)
+        assertEquals("tok", calls[0].token)
+        assertEquals("confirm", JSONObject(calls[0].body!!).getString("kind"))
+        assertEquals("dispute", JSONObject(calls[1].body!!).getString("kind"))
+    }
+
+    @Test
+    fun respondingToYourOwnReportKeepsTheServersCode() {
+        val reply = """{"data":null,"feedback":{"opCode":"OWN_REPORT","message":"Own."}}"""
+
+        val error = assertThrows(ApiException::class.java) {
+            runBlocking { repository(reply).respond("tok", "r", ResponseKind.CONFIRM) }
+        }
+
+        assertEquals("OWN_REPORT", error.opCode)
     }
 
     @Test

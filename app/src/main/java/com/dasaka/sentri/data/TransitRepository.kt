@@ -63,7 +63,9 @@ data class LiveEntry(
     val busType: String?,
     val verified: Boolean,
     val stale: Boolean,
-    val ageSeconds: Long
+    val ageSeconds: Long,
+    /** The report this entry came from, for responding. Null for entries nobody can respond to. */
+    val reportUuid: String? = null
 )
 
 /** Fresh entries first, then the newest. */
@@ -170,7 +172,8 @@ class ApiTransitRepository(
             busType = item.optionalString("bus_type_uuid")?.let(busTypes::get),
             verified = item.text("status") == "Verified",
             stale = item.getBoolean("stale"),
-            ageSeconds = item.getLong("age_seconds")
+            ageSeconds = item.getLong("age_seconds"),
+            reportUuid = item.optionalString("report_uuid")
         )
     }
 
