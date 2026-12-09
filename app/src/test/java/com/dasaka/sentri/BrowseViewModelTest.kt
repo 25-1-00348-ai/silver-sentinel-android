@@ -1,5 +1,6 @@
 package com.dasaka.sentri
 
+import androidx.lifecycle.SavedStateHandle
 import com.dasaka.sentri.data.DayType
 import com.dasaka.sentri.data.Departure
 import com.dasaka.sentri.data.Fare
@@ -10,6 +11,7 @@ import com.dasaka.sentri.ui.browse.BrowseViewModel
 import com.dasaka.sentri.ui.browse.Loadable
 import java.io.IOException
 import java.time.DayOfWeek
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -89,12 +91,52 @@ class BrowseViewModelTest {
     @Test
     fun departuresStartOnTodayAndFollowTheChosenDay() {
         val repository = FakeRepository { listOf(route) }
-        val viewModel = BrowseViewModel(repository) { DayOfWeek.SATURDAY }
+        val viewModel = BrowseViewModel(repository, today = { DayOfWeek.SATURDAY })
 
         viewModel.openRoute(route)
         viewModel.chooseDayType(DayType.WEEKDAY)
 
         assertEquals(listOf(DayType.SATURDAY, DayType.WEEKDAY), repository.days)
+    }
+
+    @Test
+    fun theRidersPlaceSurvivesTheAppBeingEnded() {
+        val saved = SavedStateHandle()
+        val repository = FakeRepository { listOf(route) }
+        BrowseViewModel(repository, saved).apply {
+            changeQuery("rou")
+            search()
+            openRoute(route)
+            chooseDayType(DayType.SUNDAY_HOLIDAY)
+            chooseBoarding(Stop("s1", "First", 1))
+            chooseAlighting(Stop("s2", "Second", 2))
+        }
+
+        // A new view model with the same saved values, as after process death.
+        val restored = BrowseViewModel(repository, saved).state.value
+
+        assertEquals("rou" to "rou", restored.query to restored.searched)
+        assertEquals(route, restored.selected)
+        assertEquals(DayType.SUNDAY_HOLIDAY, restored.dayType)
+        assertEquals("s1" to "s2", restored.boarding?.uuid to restored.alighting?.uuid)
+        assertEquals(DayType.SUNDAY_HOLIDAY, repository.days.last())
+    }
+
+    @Test
+    fun aSlowOldSearchCannotReplaceANewerOne() {
+        val slow = CompletableDeferred<List<Route>>()
+        val newer = Route("r2", "D", "Newer", "A", "B")
+        val repository = object : TransitRepository by FakeRepository({ emptyList() }) {
+            override suspend fun routes(query: String) =
+                if (query.isEmpty()) slow.await() else listOf(newer)
+        }
+        val viewModel = BrowseViewModel(repository)
+
+        viewModel.changeQuery("new")
+        viewModel.search()
+        slow.complete(listOf(route))
+
+        assertEquals(Loadable.Loaded(listOf(newer)), viewModel.state.value.routes)
     }
 
     @Test

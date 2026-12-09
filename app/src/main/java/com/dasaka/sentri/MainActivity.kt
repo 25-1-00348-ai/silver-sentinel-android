@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.dasaka.sentri.data.ApiTransitRepository
@@ -17,7 +18,12 @@ import com.dasaka.sentri.ui.theme.SentriTheme
 class MainActivity : ComponentActivity() {
     private val viewModel: BrowseViewModel by viewModels {
         viewModelFactory {
-            initializer { BrowseViewModel(ApiTransitRepository(BuildConfig.API_BASE_URL)) }
+            initializer {
+                BrowseViewModel(
+                    ApiTransitRepository(BuildConfig.API_BASE_URL),
+                    createSavedStateHandle()
+                )
+            }
         }
     }
 
