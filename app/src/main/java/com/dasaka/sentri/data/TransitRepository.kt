@@ -42,6 +42,34 @@ data class Fare(
     val discountedAmount: String?
 )
 
+/** What a rider reported. Each value belongs to one kind of report. */
+enum class LiveValue(val apiValue: String, val type: String) {
+    ARRIVED_NOW("arrived_now", "arrival"),
+    DELAYED("delayed", "arrival"),
+    NOT_COMING("not_coming", "arrival"),
+    SEATS_AVAILABLE("seats_available", "occupancy"),
+    STANDING_ROOM_ONLY("standing_room_only", "occupancy"),
+    FULL("full", "occupancy")
+}
+
+/**
+ * One current arrival or occupancy entry. [verified] is false for "Unconfirmed". A [stale] entry
+ * is past its freshness window and should not be trusted. [ageSeconds] is the age when fetched.
+ */
+data class LiveEntry(
+    val uuid: String,
+    val value: LiveValue,
+    val stopUuid: String?,
+    val busType: String?,
+    val verified: Boolean,
+    val stale: Boolean,
+    val ageSeconds: Long
+)
+
+/** Fresh entries first, then the newest. */
+fun List<LiveEntry>.freshestFirst(): List<LiveEntry> =
+    sortedWith(compareBy({ it.stale }, { it.ageSeconds }))
+
 /** The server answered with an operation code other than OK. [message] is meant for people. */
 class ApiException(val opCode: String, message: String) : IOException(message)
 
@@ -55,6 +83,9 @@ interface TransitRepository {
     suspend fun stops(routeUuid: String): List<Stop>
     suspend fun departures(routeUuid: String, dayType: DayType): List<Departure>
     suspend fun fares(routeUuid: String): List<Fare>
+
+    /** Arrival and occupancy entries for the route, as riders reported them. */
+    suspend fun live(routeUuid: String): List<LiveEntry>
 }
 
 /** Guest browsing over the Dasaka API. See silver-sentinel-specs/Design/api/README.md. */
@@ -112,6 +143,35 @@ class ApiTransitRepository(
                 discountedAmount = it.optionalString("discounted_amount")
             )
         }.sortedBy { order.indexOf(it.busType) }
+    }
+
+    override suspend fun live(routeUuid: String): List<LiveEntry> {
+        val busTypes = busTypes()
+        return allPages("/api/routes/${encode(routeUuid)}/live") { liveEntry(it, busTypes) }
+            .filterNotNull()
+            .freshestFirst()
+    }
+
+    /** Fare entries are not shown on the live page, so they give null. */
+    private fun liveEntry(item: JSONObject, busTypes: Map<String, String>): LiveEntry? {
+        val type = item.text("type")
+        val field = when (type) {
+            "arrival" -> "arrival_status"
+            "occupancy" -> "occupancy_level"
+            else -> return null
+        }
+        val reported = item.text(field)
+        val value = LiveValue.entries.find { it.apiValue == reported && it.type == type }
+            ?: throw BadReplyException()
+        return LiveEntry(
+            uuid = item.text("uuid"),
+            value = value,
+            stopUuid = item.optionalString("stop_uuid"),
+            busType = item.optionalString("bus_type_uuid")?.let(busTypes::get),
+            verified = item.text("status") == "Verified",
+            stale = item.getBoolean("stale"),
+            ageSeconds = item.getLong("age_seconds")
+        )
     }
 
     /** Bus type names by uuid, in the order the API lists them. */
