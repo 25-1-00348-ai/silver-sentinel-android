@@ -58,15 +58,5 @@ class DemoTransitRepository : TransitRepository {
         }
     }
 
-    override suspend fun live(routeUuid: String): List<LiveEntry> {
-        // The other direction has no reports, to show the empty page.
-        if (routeUuid != "demo-ob") return emptyList()
-        return listOf(
-            LiveEntry("l1", LiveValue.SEATS_AVAILABLE, "albuera", "Ordinary", true, false, 180),
-            LiveEntry("l2", LiveValue.DELAYED, "ormoc", "Air-conditioned", false, false, 480),
-            LiveEntry("l3", LiveValue.FULL, "vsu", null, true, true, 2_400)
-        ).freshestFirst()
-    }
-
     private fun amount(value: Double) = String.format(Locale.US, "%.2f", value)
 }

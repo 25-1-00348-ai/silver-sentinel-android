@@ -8,7 +8,6 @@ import com.dasaka.sentri.data.BadReplyException
 import com.dasaka.sentri.data.DayType
 import com.dasaka.sentri.data.Departure
 import com.dasaka.sentri.data.Fare
-import com.dasaka.sentri.data.LiveEntry
 import com.dasaka.sentri.data.Route
 import com.dasaka.sentri.data.Stop
 import com.dasaka.sentri.data.TransitRepository
@@ -45,7 +44,6 @@ data class BrowseState(
     val dayType: DayType = DayType.WEEKDAY,
     val departures: Loadable<Departure> = Loadable.Loading,
     val fares: Loadable<Fare> = Loadable.Loading,
-    val live: Loadable<LiveEntry> = Loadable.Loading,
     val boarding: Stop? = null,
     val alighting: Stop? = null
 )
@@ -62,10 +60,6 @@ interface BrowseActions {
     fun chooseDayType(dayType: DayType)
     fun loadDepartures()
     fun loadFares()
-    fun loadLive()
-
-    /** Reloads without showing the loading state, and keeps what is shown if it fails. */
-    fun refreshLive()
     fun chooseBoarding(stop: Stop)
     fun chooseAlighting(stop: Stop)
 }
@@ -84,7 +78,6 @@ class BrowseViewModel(
     private var stopsJob: Job? = null
     private var departuresJob: Job? = null
     private var faresJob: Job? = null
-    private var liveJob: Job? = null
 
     init {
         loadRoutes()
@@ -131,11 +124,9 @@ class BrowseViewModel(
         loadStops()
         loadDepartures()
         loadFares()
-        loadLive()
     }
 
     override fun closeRoute() {
-        liveJob?.cancel()
         stopsJob?.cancel()
         departuresJob?.cancel()
         faresJob?.cancel()
@@ -183,29 +174,6 @@ class BrowseViewModel(
         faresJob = viewModelScope.launch {
             val fares = load { repository.fares(route.uuid) }
             mutableState.update { it.copy(fares = fares) }
-        }
-    }
-
-    override fun loadLive() {
-        val route = mutableState.value.selected ?: return
-        liveJob?.cancel()
-        mutableState.update { it.copy(live = Loadable.Loading) }
-        liveJob = viewModelScope.launch {
-            val live = load { repository.live(route.uuid) }
-            mutableState.update { it.copy(live = live) }
-        }
-    }
-
-    override fun refreshLive() {
-        val route = mutableState.value.selected ?: return
-        liveJob?.cancel()
-        liveJob = viewModelScope.launch {
-            val live = load { repository.live(route.uuid) }
-            // A failed refresh should not wipe out entries the rider is reading.
-            mutableState.update {
-                if (live is Loadable.Failed && it.live is Loadable.Loaded) it
-                else it.copy(live = live)
-            }
         }
     }
 

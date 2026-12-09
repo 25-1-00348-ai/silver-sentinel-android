@@ -34,21 +34,6 @@ fun originDepartures(departures: List<Departure>, stops: List<Stop>): List<Depar
 fun nextDeparture(departures: List<Departure>, now: LocalTime): Departure? =
     departures.filter { it.time >= now.truncatedTo(ChronoUnit.MINUTES) }.minByOrNull { it.time }
 
-/** How long ago a report was made, rounded down to the largest whole unit. */
-sealed interface Age {
-    data object JustNow : Age
-    data class Minutes(val count: Long) : Age
-    data class Hours(val count: Long) : Age
-    data class Days(val count: Long) : Age
-}
-
-fun ageOf(seconds: Long): Age = when {
-    seconds < 60 -> Age.JustNow
-    seconds < 3_600 -> Age.Minutes(seconds / 60)
-    seconds < 86_400 -> Age.Hours(seconds / 3_600)
-    else -> Age.Days(seconds / 86_400)
-}
-
 fun timeLabel(time: LocalTime): String =
     time.format(DateTimeFormatter.ofPattern("h:mm a", Locale.US))
 

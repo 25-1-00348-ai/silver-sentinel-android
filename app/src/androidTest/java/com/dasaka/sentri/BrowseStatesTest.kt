@@ -23,8 +23,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dasaka.sentri.data.DayType
 import com.dasaka.sentri.data.Departure
 import com.dasaka.sentri.data.Fare
-import com.dasaka.sentri.data.LiveEntry
-import com.dasaka.sentri.data.LiveValue
 import com.dasaka.sentri.data.Route
 import com.dasaka.sentri.data.Stop
 import com.dasaka.sentri.data.TransitRepository
@@ -60,13 +58,11 @@ class BrowseStatesTest {
         var fares: () -> List<Fare> = {
             listOf(Fare("f1", "s1", "s2", "Ordinary", "25.00", "20.00"))
         }
-        var live: () -> List<LiveEntry> = { emptyList() }
 
         override suspend fun routes(query: String) = routes.invoke()
         override suspend fun stops(routeUuid: String) = stops.invoke()
         override suspend fun departures(routeUuid: String, dayType: DayType) = departures.invoke()
         override suspend fun fares(routeUuid: String) = fares.invoke()
-        override suspend fun live(routeUuid: String) = live.invoke()
     }
 
     private val repository = FakeRepository()
@@ -83,11 +79,7 @@ class BrowseStatesTest {
         }
     }
 
-    /** The route opens on the Live tab; most tests here are about the Times tab. */
-    private fun openRoute() {
-        compose.onNodeWithText("Test route").performClick()
-        compose.onNodeWithText("Times").performClick()
-    }
+    private fun openRoute() = compose.onNodeWithText("Test route").performClick()
 
     private fun openTab(name: String) = compose.onNodeWithText(name).performClick()
 
@@ -144,36 +136,6 @@ class BrowseStatesTest {
         compose.onNodeWithText("Try again").performClick()
 
         compose.onNodeWithText("Test route").assertIsDisplayed()
-    }
-
-    private val noReports =
-        "No rider reports right now. Check the listed times on the Times tab."
-
-    @Test
-    fun aRouteWithNoReportsSaysSoAndCanBeReloaded() {
-        show()
-        compose.onNodeWithText("Test route").performClick()
-        compose.onNodeWithText(noReports).assertIsDisplayed()
-
-        repository.live = {
-            listOf(LiveEntry("l1", LiveValue.DELAYED, "s1", null, true, false, 30))
-        }
-        compose.onNodeWithText("Try again").performClick()
-
-        compose.onNodeWithText("Bus is delayed").assertIsDisplayed()
-    }
-
-    @Test
-    fun aFailedLiveRequestCanBeRetried() {
-        repository.live = { throw IOException("offline") }
-        show()
-        compose.onNodeWithText("Test route").performClick()
-        compose.onNodeWithText(offline).assertIsDisplayed()
-
-        repository.live = { emptyList() }
-        compose.onNodeWithText("Try again").performClick()
-
-        compose.onNodeWithText(noReports).assertIsDisplayed()
     }
 
     @Test
@@ -270,7 +232,7 @@ class BrowseStatesTest {
         compose.onNodeWithText("Search").assertTouchTarget()
         openRoute()
         compose.onNodeWithContentDescription("Back").assertTouchTarget()
-        listOf("Live", "Times", "Fare", "Stops").forEach {
+        listOf("Times", "Fare", "Stops").forEach {
             compose.onNodeWithText(it).assertTouchTarget()
         }
         compose.onNodeWithText("Departures from A")

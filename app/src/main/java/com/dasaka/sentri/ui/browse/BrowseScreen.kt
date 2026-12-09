@@ -48,8 +48,6 @@ import com.dasaka.sentri.ui.about.AboutScreen
 import java.time.LocalDateTime
 import java.time.ZoneId
 
-private enum class Page { Home, Account, About }
-
 /** The pilot area's clock, whatever the phone is set to. */
 private fun manilaNow(): LocalDateTime = LocalDateTime.now(ZoneId.of("Asia/Manila"))
 
@@ -63,28 +61,20 @@ fun BrowseScreen(
     state: BrowseState,
     actions: BrowseActions,
     demoData: Boolean = false,
-    clock: () -> LocalDateTime = ::manilaNow,
-    livePollMillis: Long = LIVE_POLL_MILLIS,
-    /** The Account page. Without it there is no Account tab. */
-    account: (@Composable () -> Unit)? = null
+    clock: () -> LocalDateTime = ::manilaNow
 ) {
     val selected = state.selected
-    var page by rememberSaveable { mutableStateOf(Page.Home) }
+    var about by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = selected != null, onBack = actions::closeRoute)
-    BackHandler(enabled = selected == null && page != Page.Home) { page = Page.Home }
+    BackHandler(enabled = selected == null && about) { about = false }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        selected?.name ?: stringResource(
-                            when (page) {
-                                Page.Home -> R.string.app_name
-                                Page.Account -> R.string.nav_account
-                                Page.About -> R.string.nav_about
-                            }
-                        )
+                        selected?.name
+                            ?: stringResource(if (about) R.string.nav_about else R.string.app_name)
                     )
                 },
                 navigationIcon = {
@@ -106,7 +96,7 @@ fun BrowseScreen(
         },
         bottomBar = {
             // A route uses the whole screen; Back returns here.
-            if (selected == null) BottomBar(page, hasAccount = account != null) { page = it }
+            if (selected == null) BottomBar(about) { about = it }
         }
     ) { insets ->
         Column(
@@ -118,9 +108,8 @@ fun BrowseScreen(
         ) {
             if (demoData) DemoBanner()
             when {
-                selected != null -> RouteDetail(selected, state, actions, clock, livePollMillis)
-                page == Page.About -> AboutScreen()
-                page == Page.Account && account != null -> account()
+                selected != null -> RouteDetail(selected, state, actions, clock)
+                about -> AboutScreen()
                 else -> Home(state, actions)
             }
         }
@@ -128,16 +117,15 @@ fun BrowseScreen(
 }
 
 @Composable
-private fun BottomBar(page: Page, hasAccount: Boolean, onChoose: (Page) -> Unit) {
+private fun BottomBar(about: Boolean, onChoose: (about: Boolean) -> Unit) {
     NavigationBar {
-        listOfNotNull(
-            Triple(Page.Home, R.string.nav_home, R.drawable.ic_home),
-            if (hasAccount) Triple(Page.Account, R.string.nav_account, R.drawable.ic_person) else null,
-            Triple(Page.About, R.string.nav_about, R.drawable.ic_info)
-        ).forEach { (target, label, icon) ->
+        listOf(
+            Triple(false, R.string.nav_home, R.drawable.ic_home),
+            Triple(true, R.string.nav_about, R.drawable.ic_info)
+        ).forEach { (isAbout, label, icon) ->
             NavigationBarItem(
-                selected = page == target,
-                onClick = { onChoose(target) },
+                selected = about == isAbout,
+                onClick = { onChoose(isAbout) },
                 icon = { Icon(painterResource(icon), contentDescription = null) },
                 label = { Text(stringResource(label)) }
             )
