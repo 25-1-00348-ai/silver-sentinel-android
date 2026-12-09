@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +58,11 @@ import com.dasaka.sentri.data.DayType
 import com.dasaka.sentri.data.Departure
 import com.dasaka.sentri.data.Fare
 import com.dasaka.sentri.data.LiveEntry
+import com.dasaka.sentri.data.ResponseKind
+import com.dasaka.sentri.ui.account.ReportAccess
+import com.dasaka.sentri.ui.account.Reporting
+import com.dasaka.sentri.ui.account.ResponseProblem
+import com.dasaka.sentri.ui.account.ResponseStatus
 import com.dasaka.sentri.data.LiveValue
 import com.dasaka.sentri.data.Route
 import com.dasaka.sentri.data.Stop
@@ -81,7 +87,8 @@ fun RouteDetail(
     state: BrowseState,
     actions: BrowseActions,
     clock: () -> LocalDateTime,
-    livePollMillis: Long = LIVE_POLL_MILLIS
+    livePollMillis: Long = LIVE_POLL_MILLIS,
+    reporting: Reporting? = null
 ) {
     var tab by rememberSaveable(route.uuid) { mutableIntStateOf(0) }
     // Moves on while the screen is open, so a departed bus stops being "next".
@@ -111,7 +118,7 @@ fun RouteDetail(
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
                 when (tab) {
-                    0 -> liveSection(state, actions)
+                    0 -> liveSection(state, actions, reporting)
                     1 -> departuresSection(route, state, actions, now)
                     2 -> fareSection(state, actions)
                     else -> stopsSection(state, actions)
@@ -136,7 +143,11 @@ private fun PollWhileVisible(intervalMillis: Long, refresh: () -> Unit) {
     }
 }
 
-private fun LazyListScope.liveSection(state: BrowseState, actions: BrowseActions) {
+private fun LazyListScope.liveSection(
+    state: BrowseState,
+    actions: BrowseActions,
+    reporting: Reporting?
+) {
     item {
         Heading(stringResource(R.string.live_title))
         Note(stringResource(R.string.live_note))
@@ -156,14 +167,14 @@ private fun LazyListScope.liveSection(state: BrowseState, actions: BrowseActions
             val stopNames = (state.stops as? Loadable.Loaded)?.items.orEmpty()
                 .associate { it.uuid to it.name }
             items(live.items, key = { "live-${it.uuid}" }) { entry ->
-                LiveCard(entry, entry.stopUuid?.let(stopNames::get))
+                LiveCard(entry, entry.stopUuid?.let(stopNames::get), reporting)
             }
         }
     }
 }
 
 @Composable
-private fun LiveCard(entry: LiveEntry, stopName: String?) {
+private fun LiveCard(entry: LiveEntry, stopName: String?, reporting: Reporting?) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -195,8 +206,72 @@ private fun LiveCard(entry: LiveEntry, stopName: String?) {
                 if (entry.stale) Badge(R.string.live_stale, filled = false)
             }
             if (entry.stale) Text(stringResource(R.string.live_stale_note))
+            val reportUuid = entry.reportUuid
+            // A stale entry is not worth confirming, and a card with no report cannot be answered.
+            if (reporting != null && reportUuid != null && !entry.stale) {
+                Respond(reporting, reportUuid, stringResource(liveLabel(entry.value)))
+            }
         }
     }
+}
+
+/** "Still true" and "Wrong", or the reason they are not offered. */
+@Composable
+private fun Respond(reporting: Reporting, reportUuid: String, what: String) {
+    when (reporting.access) {
+        ReportAccess.NONE -> Unit
+        ReportAccess.SIGN_IN -> Note(stringResource(R.string.respond_sign_in))
+        ReportAccess.NOTICE -> Note(stringResource(R.string.respond_notice))
+        ReportAccess.ALLOWED -> {
+            val status = reporting.responses[reportUuid]
+            when {
+                status is ResponseStatus.Done -> Note(
+                    stringResource(
+                        if (status.kind == ResponseKind.CONFIRM) R.string.respond_done_true
+                        else R.string.respond_done_wrong
+                    )
+                )
+                status is ResponseStatus.Problem && status.problem in FINAL_PROBLEMS ->
+                    Note(problemText(status))
+                else -> {
+                    (status as? ResponseStatus.Problem)?.let {
+                        Text(problemText(it), color = MaterialTheme.colorScheme.error)
+                    }
+                    val sending = status == ResponseStatus.Sending
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val stillTrue = stringResource(R.string.respond_still_true_for, what)
+                        val wrong = stringResource(R.string.respond_wrong_for, what)
+                        OutlinedButton(
+                            onClick = { reporting.onRespond(reportUuid, ResponseKind.CONFIRM) },
+                            enabled = !sending,
+                            modifier = Modifier.semantics { contentDescription = stillTrue }
+                        ) { Text(stringResource(R.string.respond_still_true)) }
+                        OutlinedButton(
+                            onClick = { reporting.onRespond(reportUuid, ResponseKind.DISPUTE) },
+                            enabled = !sending,
+                            modifier = Modifier.semantics { contentDescription = wrong }
+                        ) { Text(stringResource(R.string.respond_wrong)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Trying again cannot help with these, so no buttons are shown. */
+private val FINAL_PROBLEMS = setOf(
+    ResponseProblem.OWN_REPORT, ResponseProblem.STALE, ResponseProblem.NOT_FOUND
+)
+
+@Composable
+private fun problemText(status: ResponseStatus.Problem): String = when (status.problem) {
+    ResponseProblem.OWN_REPORT -> stringResource(R.string.respond_own)
+    ResponseProblem.STALE -> stringResource(R.string.respond_stale)
+    ResponseProblem.OPPOSITE -> stringResource(R.string.respond_opposite)
+    ResponseProblem.NOT_FOUND -> stringResource(R.string.respond_not_found)
+    ResponseProblem.CONSENT -> stringResource(R.string.respond_consent)
+    ResponseProblem.OFFLINE -> stringResource(R.string.error_offline)
+    ResponseProblem.OTHER -> status.message ?: stringResource(R.string.error_bad_reply)
 }
 
 @Composable

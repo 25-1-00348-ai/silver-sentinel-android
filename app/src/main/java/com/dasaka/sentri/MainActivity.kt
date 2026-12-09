@@ -15,6 +15,8 @@ import com.dasaka.sentri.data.ApiAccountRepository
 import com.dasaka.sentri.data.GoogleIdTokenSource
 import com.dasaka.sentri.ui.account.AccountScreen
 import com.dasaka.sentri.ui.account.AccountViewModel
+import com.dasaka.sentri.ui.account.Reporting
+import com.dasaka.sentri.ui.account.reportAccess
 import com.dasaka.sentri.ui.browse.BrowseScreen
 import com.dasaka.sentri.ui.browse.BrowseViewModel
 import com.dasaka.sentri.ui.theme.SentriTheme
@@ -42,11 +44,15 @@ class MainActivity : ComponentActivity() {
             SentriTheme {
                 val state by viewModel.state.collectAsState()
                 val account by accountViewModel.state.collectAsState()
+                val responses by accountViewModel.responses.collectAsState()
                 BrowseScreen(
                     state,
                     viewModel,
                     demoData = AppData.isDemo,
-                    account = { AccountScreen(account, accountViewModel, idTokens) }
+                    account = { AccountScreen(account, accountViewModel, idTokens) },
+                    reporting = Reporting(account.reportAccess(), responses) { id, kind ->
+                        accountViewModel.respond(idTokens, id, kind)
+                    }
                 )
             }
         }

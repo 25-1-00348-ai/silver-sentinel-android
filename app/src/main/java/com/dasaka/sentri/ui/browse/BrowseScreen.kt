@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.dasaka.sentri.R
+import com.dasaka.sentri.ui.account.Reporting
 import com.dasaka.sentri.data.Route
 import com.dasaka.sentri.ui.about.AboutScreen
 import java.time.LocalDateTime
@@ -66,7 +67,9 @@ fun BrowseScreen(
     clock: () -> LocalDateTime = ::manilaNow,
     livePollMillis: Long = LIVE_POLL_MILLIS,
     /** The Account page. Without it there is no Account tab. */
-    account: (@Composable () -> Unit)? = null
+    account: (@Composable () -> Unit)? = null,
+    /** "Still true" and "Wrong" on live entries. Without it the live cards only show. */
+    reporting: Reporting? = null
 ) {
     val selected = state.selected
     var page by rememberSaveable { mutableStateOf(Page.Home) }
@@ -118,7 +121,7 @@ fun BrowseScreen(
         ) {
             if (demoData) DemoBanner()
             when {
-                selected != null -> RouteDetail(selected, state, actions, clock, livePollMillis)
+                selected != null -> RouteDetail(selected, state, actions, clock, livePollMillis, reporting)
                 page == Page.About -> AboutScreen()
                 page == Page.Account && account != null -> account()
                 else -> Home(state, actions)

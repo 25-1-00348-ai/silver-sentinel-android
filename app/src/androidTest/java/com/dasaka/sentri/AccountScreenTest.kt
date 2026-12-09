@@ -10,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dasaka.sentri.data.IdTokenResult
 import com.dasaka.sentri.data.IdTokenSource
 import com.dasaka.sentri.data.Profile
+import com.dasaka.sentri.data.ResponseKind
 import com.dasaka.sentri.ui.account.Account
 import com.dasaka.sentri.ui.account.AccountActions
 import com.dasaka.sentri.ui.account.AccountScreen
@@ -34,6 +35,9 @@ class AccountScreenTest {
         override fun signOut(source: IdTokenSource) { calls += "signOut" }
         override fun acceptNotice(source: IdTokenSource) { calls += "accept" }
         override fun deleteAccount(source: IdTokenSource) { calls += "delete" }
+        override fun respond(source: IdTokenSource, reportUuid: String, kind: ResponseKind) {
+            calls += "respond:$reportUuid"
+        }
     }
 
     private val unused = object : IdTokenSource {
