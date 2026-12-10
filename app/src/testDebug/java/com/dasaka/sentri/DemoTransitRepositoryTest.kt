@@ -34,6 +34,15 @@ class DemoTransitRepositoryTest {
     }
 
     @Test
+    fun oneDirectionHasLiveReportsIncludingAStaleOneLast() = runTest {
+        val live = repository.live("demo-ob")
+
+        assertEquals(true, live.last().stale)
+        assertEquals(false, live.first().stale)
+        assertEquals(emptyList<Any>(), repository.live("demo-bo"))
+    }
+
+    @Test
     fun searchMatchesTheRouteName() = runTest {
         assertEquals(listOf("demo-bo"), repository.routes("baybay to").map { it.uuid })
     }
