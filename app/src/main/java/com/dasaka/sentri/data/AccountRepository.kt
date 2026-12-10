@@ -24,12 +24,18 @@ data class Profile(
 /** [token] is the API's session token. Keep it in memory only. */
 data class Session(val token: String, val newAccount: Boolean, val profile: Profile)
 
+/** What a rider says about someone else's report. */
+enum class ResponseKind(val apiValue: String) { CONFIRM("confirm"), DISPUTE("dispute") }
+
 interface AccountRepository {
     /** Trades a Google ID token for a session. Creates the account on a first sign-in. */
     suspend fun signIn(idToken: String): Session
     suspend fun profile(token: String): Profile
     suspend fun accept(token: String, noticeVersion: String)
     suspend fun requestDeletion(token: String)
+
+    /** "Still true" is [ResponseKind.CONFIRM]; "Wrong" is [ResponseKind.DISPUTE]. */
+    suspend fun respond(token: String, reportUuid: String, kind: ResponseKind)
 }
 
 /** One HTTP call. [token] is sent as a bearer token when it is not null. */
@@ -68,6 +74,11 @@ class ApiAccountRepository(
 
     override suspend fun requestDeletion(token: String) {
         send(Call("POST", "$baseUrl/api/me/deletion", token, "{}"))
+    }
+
+    override suspend fun respond(token: String, reportUuid: String, kind: ResponseKind) {
+        val body = JSONObject().put("kind", kind.apiValue).toString()
+        send(Call("POST", "$baseUrl/api/reports/$reportUuid/responses", token, body))
     }
 
     /** SAVED and ALREADY_DONE are successes too. Returns the data object, or empty for null. */

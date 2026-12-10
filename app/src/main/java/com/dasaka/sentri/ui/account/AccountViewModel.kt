@@ -8,6 +8,7 @@ import com.dasaka.sentri.data.BadReplyException
 import com.dasaka.sentri.data.IdTokenResult
 import com.dasaka.sentri.data.IdTokenSource
 import com.dasaka.sentri.data.Profile
+import com.dasaka.sentri.data.ResponseKind
 import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -54,6 +55,9 @@ interface AccountActions {
     fun signOut(source: IdTokenSource)
     fun acceptNotice(source: IdTokenSource)
     fun deleteAccount(source: IdTokenSource)
+
+    /** Says whether a live report is still true ([ResponseKind.CONFIRM]) or wrong. */
+    fun respond(source: IdTokenSource, reportUuid: String, kind: ResponseKind)
 }
 
 /**
@@ -67,8 +71,16 @@ class AccountViewModel(
     private val mutableState = MutableStateFlow<Account>(Account.Checking)
     val state: StateFlow<Account> = mutableState.asStateFlow()
 
+    private val mutableResponses = MutableStateFlow<Map<String, ResponseStatus>>(emptyMap())
+
+    /** What the rider has said about each report, by report id. Lost when the app closes. */
+    val responses: StateFlow<Map<String, ResponseStatus>> = mutableResponses.asStateFlow()
+
     private var token: String? = null
     private var started = false
+
+    /** Signing in again did not work, so the rider has to do it themself. */
+    private class SessionEnded : Exception()
 
     override fun start(source: IdTokenSource) {
         if (started) return
@@ -98,6 +110,7 @@ class AccountViewModel(
 
     override fun signOut(source: IdTokenSource) {
         token = null
+        mutableResponses.value = emptyMap()
         mutableState.value = Account.SignedOut()
         viewModelScope.launch { source.clear() }
     }
@@ -116,6 +129,42 @@ class AccountViewModel(
         }
     }
 
+    override fun respond(source: IdTokenSource, reportUuid: String, kind: ResponseKind) {
+        if (mutableState.value !is Account.SignedIn) return
+        if (mutableResponses.value[reportUuid] == ResponseStatus.Sending) return
+        setResponse(reportUuid, ResponseStatus.Sending)
+        viewModelScope.launch {
+            try {
+                authorized(source) { t -> repository.respond(t, reportUuid, kind) }
+                setResponse(reportUuid, ResponseStatus.Done(kind))
+            } catch (e: Exception) {
+                if (e is SessionEnded || (e is ApiException && e.opCode == "UNAUTHENTICATED")) {
+                    mutableResponses.value = emptyMap()
+                    return@launch signedOut(SignInProblem.SESSION_ENDED)
+                }
+                setResponse(reportUuid, problemOf(e) ?: throw e)
+            }
+        }
+    }
+
+    private fun setResponse(reportUuid: String, status: ResponseStatus) {
+        mutableResponses.update { it + (reportUuid to status) }
+    }
+
+    private fun problemOf(e: Exception): ResponseStatus.Problem? = when (e) {
+        is ApiException -> when (e.opCode) {
+            "OWN_REPORT" -> ResponseStatus.Problem(ResponseProblem.OWN_REPORT)
+            "REPORT_STALE" -> ResponseStatus.Problem(ResponseProblem.STALE)
+            "CONFLICT" -> ResponseStatus.Problem(ResponseProblem.OPPOSITE)
+            "NOT_FOUND" -> ResponseStatus.Problem(ResponseProblem.NOT_FOUND)
+            "CONSENT_REQUIRED" -> ResponseStatus.Problem(ResponseProblem.CONSENT)
+            else -> ResponseStatus.Problem(ResponseProblem.OTHER, e.message)
+        }
+        is BadReplyException -> ResponseStatus.Problem(ResponseProblem.OTHER)
+        is IOException -> ResponseStatus.Problem(ResponseProblem.OFFLINE)
+        else -> null
+    }
+
     private suspend fun exchange(idToken: String) {
         try {
             val session = repository.signIn(idToken)
@@ -132,32 +181,34 @@ class AccountViewModel(
 
     /**
      * Runs [block] with the session token. If the token has expired, signs in silently once and
-     * tries again; if that does not work the rider is signed out with a message.
+     * tries again. Throws [SessionEnded] if Google will not sign the rider in again.
      */
+    private suspend fun <T> authorized(source: IdTokenSource, block: suspend (String) -> T): T {
+        try {
+            return block(token ?: throw ApiException("UNAUTHENTICATED", ""))
+        } catch (e: ApiException) {
+            if (e.opCode != "UNAUTHENTICATED") throw e
+            val again = source.get(silent = true) as? IdTokenResult.Token ?: throw SessionEnded()
+            token = repository.signIn(again.value).token
+            return block(token!!)
+        }
+    }
+
+    /** Like [authorized], for actions that end with a fresh profile. */
     private fun withSession(source: IdTokenSource, block: suspend (String) -> Profile) {
         val current = mutableState.value as? Account.SignedIn ?: return
         if (current.busy) return
         mutableState.value = current.copy(busy = true, error = null)
         viewModelScope.launch {
             try {
-                val profile = try {
-                    block(token ?: throw ApiException("UNAUTHENTICATED", ""))
-                } catch (e: ApiException) {
-                    if (e.opCode != "UNAUTHENTICATED") throw e
-                    val again = source.get(silent = true) as? IdTokenResult.Token
-                        ?: return@launch signedOut(SignInProblem.SESSION_ENDED)
-                    token = repository.signIn(again.value).token
-                    block(token!!)
-                }
-                mutableState.value = Account.SignedIn(profile)
+                mutableState.value = Account.SignedIn(authorized(source, block))
             } catch (e: Exception) {
+                if (e is SessionEnded || (e is ApiException && e.opCode == "UNAUTHENTICATED")) {
+                    return@launch signedOut(SignInProblem.SESSION_ENDED)
+                }
                 val error = errorOf(e) ?: throw e
-                if (e is ApiException && e.opCode == "UNAUTHENTICATED") {
-                    signedOut(SignInProblem.SESSION_ENDED)
-                } else {
-                    mutableState.update {
-                        (it as? Account.SignedIn)?.copy(busy = false, error = error) ?: it
-                    }
+                mutableState.update {
+                    (it as? Account.SignedIn)?.copy(busy = false, error = error) ?: it
                 }
             }
         }
