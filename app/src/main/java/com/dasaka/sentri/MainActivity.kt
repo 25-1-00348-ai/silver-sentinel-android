@@ -11,7 +11,6 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.dasaka.sentri.data.AppData
-import com.dasaka.sentri.data.ApiAccountRepository
 import com.dasaka.sentri.data.GoogleIdTokenSource
 import com.dasaka.sentri.ui.account.AccountScreen
 import com.dasaka.sentri.ui.account.AccountViewModel
@@ -31,7 +30,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val accountViewModel: AccountViewModel by viewModels {
-        viewModelFactory { initializer { AccountViewModel(ApiAccountRepository(BuildConfig.API_BASE_URL)) } }
+        viewModelFactory { initializer { AccountViewModel(AppData.accounts()) } }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

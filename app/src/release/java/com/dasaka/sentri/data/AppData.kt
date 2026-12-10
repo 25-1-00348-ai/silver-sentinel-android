@@ -7,4 +7,6 @@ object AppData {
     const val isDemo: Boolean = false
 
     fun repository(): TransitRepository = ApiTransitRepository(BuildConfig.API_BASE_URL)
+
+    fun accounts(): AccountRepository = ApiAccountRepository(BuildConfig.API_BASE_URL)
 }
