@@ -8,4 +8,9 @@ object AppData {
 
     fun repository(): TransitRepository =
         if (isDemo) DemoTransitRepository() else ApiTransitRepository(BuildConfig.API_BASE_URL)
+
+    fun accounts(): AccountRepository {
+        val real = ApiAccountRepository(BuildConfig.API_BASE_URL)
+        return if (isDemo) DemoAccountRepository(real) else real
+    }
 }

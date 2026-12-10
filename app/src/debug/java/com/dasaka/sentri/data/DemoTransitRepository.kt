@@ -62,8 +62,8 @@ class DemoTransitRepository : TransitRepository {
         // The other direction has no reports, to show the empty page.
         if (routeUuid != "demo-ob") return emptyList()
         return listOf(
-            LiveEntry("l1", LiveValue.SEATS_AVAILABLE, "albuera", "Ordinary", true, false, 180),
-            LiveEntry("l2", LiveValue.DELAYED, "ormoc", "Air-conditioned", false, false, 480),
+            LiveEntry("l1", LiveValue.SEATS_AVAILABLE, "albuera", "Ordinary", true, false, 180, "demo-report-1"),
+            LiveEntry("l2", LiveValue.DELAYED, "ormoc", "Air-conditioned", false, false, 480, "demo-report-2"),
             LiveEntry("l3", LiveValue.FULL, "vsu", null, true, true, 2_400)
         ).freshestFirst()
     }

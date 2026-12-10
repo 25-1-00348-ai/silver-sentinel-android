@@ -30,7 +30,8 @@ Branch `feature/mvp-reporting` (stacked on `feature/google-sign-in`). Uses
 ## Not verified
 
 - Against the real API: sign-in is not deployed yet, and the database has no reports.
-- Demo entries have no report id, so no buttons show in demo mode.
+- In demo mode two sample entries have made-up report ids, so the buttons can be tried.
+  Sign-in is still real; those answers stay in the app and nothing is sent.
 - API 36, TalkBack, contrast.
 
 ## Not built
