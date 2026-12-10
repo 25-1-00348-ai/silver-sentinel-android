@@ -23,13 +23,21 @@ Branch `feature/google-sign-in` (stacked on `feature/mvp-live-info`). Design:
 | Instrumented tests, Infinix X6837 (Android 13) | 38 of 38 |
 | Debug and release build, lint | OK |
 | Phone: Account tab, and no client id gives the "not set up" message | Seen |
+| **Real Google sign-in on the Infinix X6837 against the deployed API (AC-35)** | **Worked, 2026-12-09** |
 
 ## Not verified
 
-- **A real Google sign-in.** Needs the Google Cloud clients below, `GOOGLE_CLIENT_ID` on Vercel,
-  and a sign-in on a phone (AC-35).
+- Sign out and sign in again, the silent sign-in after closing the app, and the account row in
+  the database were not recorded separately.
 - API 36, TalkBack, contrast.
 - `googleid` is pinned to 1.2.0: 1.2.1 needs a newer Kotlin than this project uses.
+
+## Found on the first real sign-in
+
+The API first refused real tokens with `UNAUTHENTICATED`. Cause: decision D6 limited a token's
+age to 5 minutes, but Google Play services gives the app the same cached token for up to an hour
+(seen: 55 minutes old). The API now relies on Google's own expiry (API PR "Accept cached Google
+tokens"; D6 updated in the specs).
 
 ## Setup only the team can do
 
