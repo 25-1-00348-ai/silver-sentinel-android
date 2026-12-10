@@ -43,10 +43,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.dasaka.sentri.R
+import com.dasaka.sentri.ui.account.Reporting
 import com.dasaka.sentri.data.Route
 import com.dasaka.sentri.ui.about.AboutScreen
 import java.time.LocalDateTime
 import java.time.ZoneId
+
+private enum class Page { Home, Account, About }
 
 /** The pilot area's clock, whatever the phone is set to. */
 private fun manilaNow(): LocalDateTime = LocalDateTime.now(ZoneId.of("Asia/Manila"))
@@ -61,20 +64,30 @@ fun BrowseScreen(
     state: BrowseState,
     actions: BrowseActions,
     demoData: Boolean = false,
-    clock: () -> LocalDateTime = ::manilaNow
+    clock: () -> LocalDateTime = ::manilaNow,
+    livePollMillis: Long = LIVE_POLL_MILLIS,
+    /** The Account page. Without it there is no Account tab. */
+    account: (@Composable () -> Unit)? = null,
+    /** "Still true" and "Wrong" on live entries. Without it the live cards only show. */
+    reporting: Reporting? = null
 ) {
     val selected = state.selected
-    var about by rememberSaveable { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf(Page.Home) }
     BackHandler(enabled = selected != null, onBack = actions::closeRoute)
-    BackHandler(enabled = selected == null && about) { about = false }
+    BackHandler(enabled = selected == null && page != Page.Home) { page = Page.Home }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        selected?.name
-                            ?: stringResource(if (about) R.string.nav_about else R.string.app_name)
+                        selected?.name ?: stringResource(
+                            when (page) {
+                                Page.Home -> R.string.app_name
+                                Page.Account -> R.string.nav_account
+                                Page.About -> R.string.nav_about
+                            }
+                        )
                     )
                 },
                 navigationIcon = {
@@ -96,7 +109,7 @@ fun BrowseScreen(
         },
         bottomBar = {
             // A route uses the whole screen; Back returns here.
-            if (selected == null) BottomBar(about) { about = it }
+            if (selected == null) BottomBar(page, hasAccount = account != null) { page = it }
         }
     ) { insets ->
         Column(
@@ -108,8 +121,9 @@ fun BrowseScreen(
         ) {
             if (demoData) DemoBanner()
             when {
-                selected != null -> RouteDetail(selected, state, actions, clock)
-                about -> AboutScreen()
+                selected != null -> RouteDetail(selected, state, actions, clock, livePollMillis, reporting)
+                page == Page.About -> AboutScreen()
+                page == Page.Account && account != null -> account()
                 else -> Home(state, actions)
             }
         }
@@ -117,15 +131,16 @@ fun BrowseScreen(
 }
 
 @Composable
-private fun BottomBar(about: Boolean, onChoose: (about: Boolean) -> Unit) {
+private fun BottomBar(page: Page, hasAccount: Boolean, onChoose: (Page) -> Unit) {
     NavigationBar {
-        listOf(
-            Triple(false, R.string.nav_home, R.drawable.ic_home),
-            Triple(true, R.string.nav_about, R.drawable.ic_info)
-        ).forEach { (isAbout, label, icon) ->
+        listOfNotNull(
+            Triple(Page.Home, R.string.nav_home, R.drawable.ic_home),
+            if (hasAccount) Triple(Page.Account, R.string.nav_account, R.drawable.ic_person) else null,
+            Triple(Page.About, R.string.nav_about, R.drawable.ic_info)
+        ).forEach { (target, label, icon) ->
             NavigationBarItem(
-                selected = about == isAbout,
-                onClick = { onChoose(isAbout) },
+                selected = page == target,
+                onClick = { onChoose(target) },
                 icon = { Icon(painterResource(icon), contentDescription = null) },
                 label = { Text(stringResource(label)) }
             )

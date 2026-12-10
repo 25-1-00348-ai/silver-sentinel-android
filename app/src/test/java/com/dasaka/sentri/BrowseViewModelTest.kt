@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import com.dasaka.sentri.data.DayType
 import com.dasaka.sentri.data.Departure
 import com.dasaka.sentri.data.Fare
+import com.dasaka.sentri.data.LiveEntry
+import com.dasaka.sentri.data.LiveValue
 import com.dasaka.sentri.data.Route
 import com.dasaka.sentri.data.Stop
 import com.dasaka.sentri.data.TransitRepository
@@ -29,6 +31,7 @@ class BrowseViewModelTest {
     private class FakeRepository(var routes: (String) -> List<Route>) : TransitRepository {
         val days = mutableListOf<DayType>()
         var fares: () -> List<Fare> = { emptyList() }
+        var live: () -> List<LiveEntry> = { emptyList() }
 
         override suspend fun routes(query: String) = routes.invoke(query)
         override suspend fun stops(routeUuid: String) =
@@ -40,6 +43,7 @@ class BrowseViewModelTest {
         }
 
         override suspend fun fares(routeUuid: String) = fares.invoke()
+        override suspend fun live(routeUuid: String) = live.invoke()
     }
 
     @Before
@@ -71,6 +75,38 @@ class BrowseViewModelTest {
 
         viewModel.closeRoute()
         assertEquals(null, viewModel.state.value.selected)
+    }
+
+    private val reported = LiveEntry("l1", LiveValue.FULL, null, null, true, false, 30)
+
+    @Test
+    fun aFailedLiveRefreshKeepsWhatTheRiderIsReading() {
+        val repository = FakeRepository { listOf(route) }
+        repository.live = { listOf(reported) }
+        val viewModel = BrowseViewModel(repository)
+        viewModel.openRoute(route)
+        assertEquals(Loadable.Loaded(listOf(reported)), viewModel.state.value.live)
+
+        repository.live = { throw IOException("offline") }
+        viewModel.refreshLive()
+        assertEquals(Loadable.Loaded(listOf(reported)), viewModel.state.value.live)
+
+        // A deliberate reload does show the failure.
+        viewModel.loadLive()
+        assertEquals(Loadable.Failed(null), viewModel.state.value.live)
+    }
+
+    @Test
+    fun aLiveRefreshShowsNewEntries() {
+        val repository = FakeRepository { listOf(route) }
+        val viewModel = BrowseViewModel(repository)
+        viewModel.openRoute(route)
+        assertEquals(Loadable.Loaded(emptyList<LiveEntry>()), viewModel.state.value.live)
+
+        repository.live = { listOf(reported) }
+        viewModel.refreshLive()
+
+        assertEquals(Loadable.Loaded(listOf(reported)), viewModel.state.value.live)
     }
 
     @Test
