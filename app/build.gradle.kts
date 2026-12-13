@@ -54,6 +54,12 @@ android {
         compose = true
         buildConfig = true
     }
+    bundle {
+        language {
+            // Keep en, fil and ceb strings bundled so the in-app language switcher always works.
+            enableSplit = false
+        }
+    }
 }
 
 dependencies {

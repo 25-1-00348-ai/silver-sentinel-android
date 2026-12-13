@@ -63,10 +63,15 @@ class DemoTransitRepository : TransitRepository {
         if (routeUuid != "demo-ob") return emptyList()
         return listOf(
             LiveEntry("l1", LiveValue.SEATS_AVAILABLE, "albuera", "Ordinary", true, false, 180, "demo-report-1"),
-            LiveEntry("l2", LiveValue.DELAYED, "ormoc", "Air-conditioned", false, false, 480, "demo-report-2"),
+            LiveEntry("l2", LiveValue.DELAYED, "ormoc", "Air-conditioned", false, false, 960, "demo-report-2"),
             LiveEntry("l3", LiveValue.FULL, "vsu", null, true, true, 2_400)
         ).freshestFirst()
     }
+
+    override suspend fun busTypes(): List<BusType> = listOf(
+        BusType("demo-bus-ordinary", "Ordinary"),
+        BusType("demo-bus-ac", "Air-conditioned")
+    )
 
     private fun amount(value: Double) = String.format(Locale.US, "%.2f", value)
 }

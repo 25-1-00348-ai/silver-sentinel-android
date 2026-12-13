@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -22,6 +23,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -29,6 +32,9 @@ import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,11 +43,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -63,11 +72,13 @@ import com.dasaka.sentri.ui.account.ReportAccess
 import com.dasaka.sentri.ui.account.Reporting
 import com.dasaka.sentri.ui.account.ResponseProblem
 import com.dasaka.sentri.ui.account.ResponseStatus
+import com.dasaka.sentri.ui.favorites.FavoriteActions
 import com.dasaka.sentri.data.LiveValue
 import com.dasaka.sentri.data.Route
 import com.dasaka.sentri.data.Stop
 import java.time.LocalDateTime
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Tags for the screen test. */
 const val ROUTE_DETAIL_TAG = "route_detail"
@@ -88,7 +99,10 @@ fun RouteDetail(
     actions: BrowseActions,
     clock: () -> LocalDateTime,
     livePollMillis: Long = LIVE_POLL_MILLIS,
-    reporting: Reporting? = null
+    reporting: Reporting? = null,
+    onReport: (() -> Unit)? = null,
+    favorites: FavoriteActions? = null,
+    onReportFare: ((origin: Stop?, destination: Stop?) -> Unit)? = null
 ) {
     var tab by rememberSaveable(route.uuid) { mutableIntStateOf(0) }
     // Moves on while the screen is open, so a departed bus stops being "next".
@@ -111,18 +125,52 @@ fun RouteDetail(
         }
         // A separate list for each tab, so each starts at its own top.
         key(tab) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag(ROUTE_DETAIL_TAG),
-                contentPadding = PaddingValues(bottom = 24.dp)
-            ) {
-                when (tab) {
-                    0 -> liveSection(state, actions, reporting)
-                    1 -> departuresSection(route, state, actions, now)
-                    2 -> fareSection(state, actions)
-                    else -> stopsSection(state, actions)
+            val list: @Composable () -> Unit = {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag(ROUTE_DETAIL_TAG),
+                    contentPadding = PaddingValues(bottom = 24.dp)
+                ) {
+                    when (tab) {
+                        0 -> liveSection(state, actions, reporting, onReport)
+                        1 -> departuresSection(route, state, actions, now)
+                        2 -> fareSection(state, actions, onReportFare)
+                        else -> stopsSection(state, actions, favorites)
+                    }
                 }
+            }
+            if (tab == 0) {
+                var manualRefresh by remember { mutableStateOf(false) }
+                val pullState = rememberPullToRefreshState()
+                val scope = rememberCoroutineScope()
+                val refreshing = manualRefresh || state.refreshingLive
+                PullToRefreshBox(
+                    isRefreshing = refreshing,
+                    onRefresh = {
+                        if (manualRefresh) return@PullToRefreshBox
+                        manualRefresh = true
+                        actions.pullRefreshLive()
+                        scope.launch {
+                            // Keep the indicator visible briefly even when instant demo data finishes in <1 ms.
+                            delay(350)
+                            manualRefresh = false
+                        }
+                    },
+                    state = pullState,
+                    indicator = {
+                        PullToRefreshDefaults.Indicator(
+                            modifier = Modifier.align(Alignment.TopCenter),
+                            isRefreshing = refreshing,
+                            state = pullState,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    modifier = Modifier.fillMaxSize()
+                ) { list() }
+            } else {
+                list()
             }
         }
     }
@@ -146,11 +194,22 @@ private fun PollWhileVisible(intervalMillis: Long, refresh: () -> Unit) {
 private fun LazyListScope.liveSection(
     state: BrowseState,
     actions: BrowseActions,
-    reporting: Reporting?
+    reporting: Reporting?,
+    onReport: (() -> Unit)?
 ) {
     item {
         Heading(stringResource(R.string.live_title))
         Note(stringResource(R.string.live_note))
+        if (onReport != null) {
+            Button(
+                onClick = onReport,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+            ) {
+                Text(stringResource(R.string.report_action_new))
+            }
+        }
     }
     when (val live = state.live) {
         Loadable.Loading -> item { LoadingBlock() }
@@ -173,6 +232,7 @@ private fun LazyListScope.liveSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LiveCard(entry: LiveEntry, stopName: String?, reporting: Reporting?) {
     Card(
@@ -209,15 +269,26 @@ private fun LiveCard(entry: LiveEntry, stopName: String?, reporting: Reporting?)
             val reportUuid = entry.reportUuid
             // A stale entry is not worth confirming, and a card with no report cannot be answered.
             if (reporting != null && reportUuid != null && !entry.stale) {
-                Respond(reporting, reportUuid, stringResource(liveLabel(entry.value)))
+                Respond(
+                    reporting = reporting,
+                    reportUuid = reportUuid,
+                    what = stringResource(liveLabel(entry.value)),
+                    promptStillTrue = needsStillTruePrompt(entry)
+                )
             }
         }
     }
 }
 
-/** "Still true" and "Wrong", or the reason they are not offered. */
+/** "Still true", "Wrong", and "Flag", or the reason they are not offered. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Respond(reporting: Reporting, reportUuid: String, what: String) {
+private fun Respond(
+    reporting: Reporting,
+    reportUuid: String,
+    what: String,
+    promptStillTrue: Boolean
+) {
     when (reporting.access) {
         ReportAccess.NONE -> Unit
         ReportAccess.SIGN_IN -> Note(stringResource(R.string.respond_sign_in))
@@ -227,13 +298,23 @@ private fun Respond(reporting: Reporting, reportUuid: String, what: String) {
             when {
                 status is ResponseStatus.Done -> Note(
                     stringResource(
-                        if (status.kind == ResponseKind.CONFIRM) R.string.respond_done_true
-                        else R.string.respond_done_wrong
+                        when (status.kind) {
+                            ResponseKind.CONFIRM -> R.string.respond_done_true
+                            ResponseKind.DISPUTE -> R.string.respond_done_wrong
+                            ResponseKind.FLAG -> R.string.respond_done_flag
+                        }
                     )
                 )
                 status is ResponseStatus.Problem && status.problem in FINAL_PROBLEMS ->
                     Note(problemText(status))
                 else -> {
+                    if (promptStillTrue) {
+                        Text(
+                            stringResource(R.string.respond_still_true_prompt),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     (status as? ResponseStatus.Problem)?.let {
                         Text(problemText(it), color = MaterialTheme.colorScheme.error)
                     }
@@ -241,6 +322,7 @@ private fun Respond(reporting: Reporting, reportUuid: String, what: String) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val stillTrue = stringResource(R.string.respond_still_true_for, what)
                         val wrong = stringResource(R.string.respond_wrong_for, what)
+                        val flag = stringResource(R.string.respond_flag_for, what)
                         OutlinedButton(
                             onClick = { reporting.onRespond(reportUuid, ResponseKind.CONFIRM) },
                             enabled = !sending,
@@ -251,6 +333,11 @@ private fun Respond(reporting: Reporting, reportUuid: String, what: String) {
                             enabled = !sending,
                             modifier = Modifier.semantics { contentDescription = wrong }
                         ) { Text(stringResource(R.string.respond_wrong)) }
+                        OutlinedButton(
+                            onClick = { reporting.onRespond(reportUuid, ResponseKind.FLAG) },
+                            enabled = !sending,
+                            modifier = Modifier.semantics { contentDescription = flag }
+                        ) { Text(stringResource(R.string.respond_flag)) }
                     }
                 }
             }
@@ -308,7 +395,11 @@ private fun ageText(age: Age): String = when (age) {
     is Age.Days -> stringResource(R.string.age_days, age.count)
 }
 
-private fun LazyListScope.stopsSection(state: BrowseState, actions: BrowseActions) {
+private fun LazyListScope.stopsSection(
+    state: BrowseState,
+    actions: BrowseActions,
+    favorites: FavoriteActions?
+) {
     item { Heading(stringResource(R.string.stops_title)) }
     when (val stops = state.stops) {
         Loadable.Loading -> item { LoadingBlock() }
@@ -323,9 +414,28 @@ private fun LazyListScope.stopsSection(state: BrowseState, actions: BrowseAction
             }
         } else {
             items(stops.items, key = { "stop-${it.uuid}" }) { stop ->
+                val saved = favorites?.isStopSaved(stop.uuid) == true
                 ListItem(
                     headlineContent = { Text(stop.name) },
-                    leadingContent = { RankBadge(stop.rank) }
+                    leadingContent = { RankBadge(stop.rank) },
+                    trailingContent = if (favorites != null && favorites.signedIn) {
+                        {
+                            IconButton(onClick = { favorites.onToggleStop(stop.uuid) }) {
+                                Icon(
+                                    painterResource(
+                                        if (saved) R.drawable.ic_bookmark
+                                        else R.drawable.ic_bookmark_outline
+                                    ),
+                                    contentDescription = stringResource(
+                                        if (saved) R.string.saved_remove_for
+                                        else R.string.saved_add_for,
+                                        stop.name
+                                    ),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    } else null
                 )
                 HorizontalDivider()
             }
@@ -445,7 +555,11 @@ private fun DayChips(selected: DayType, onChoose: (DayType) -> Unit) {
     }
 }
 
-private fun LazyListScope.fareSection(state: BrowseState, actions: BrowseActions) {
+private fun LazyListScope.fareSection(
+    state: BrowseState,
+    actions: BrowseActions,
+    onReportFare: ((origin: Stop?, destination: Stop?) -> Unit)?
+) {
     item { Heading(stringResource(R.string.fare_title)) }
     val stops = (state.stops as? Loadable.Loaded)?.items.orEmpty()
     if (stops.isEmpty()) {
@@ -466,7 +580,7 @@ private fun LazyListScope.fareSection(state: BrowseState, actions: BrowseActions
         when (val fares = state.fares) {
             Loadable.Loading -> LoadingBlock()
             is Loadable.Failed -> FailedBlock(fares, actions::loadFares)
-            is Loadable.Loaded -> FareResult(state, fares, actions)
+            is Loadable.Loaded -> FareResult(state, fares, actions, onReportFare)
         }
     }
 }
@@ -475,7 +589,8 @@ private fun LazyListScope.fareSection(state: BrowseState, actions: BrowseActions
 private fun FareResult(
     state: BrowseState,
     fares: Loadable.Loaded<Fare>,
-    actions: BrowseActions
+    actions: BrowseActions,
+    onReportFare: ((origin: Stop?, destination: Stop?) -> Unit)?
 ) {
     // Announced by screen readers when the choice of stops changes the answer.
     Column(
@@ -518,6 +633,16 @@ private fun FareResult(
                         )
                     }
                     Note(stringResource(R.string.fare_listed_note))
+                }
+                if (onReportFare != null) {
+                    OutlinedButton(
+                        onClick = { onReportFare(trip.boarding, trip.alighting) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    ) {
+                        Text(stringResource(R.string.report_action_fare))
+                    }
                 }
             }
         }

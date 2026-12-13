@@ -22,6 +22,8 @@ data class Route(
 
 data class Stop(val uuid: String, val name: String, val rank: Int)
 
+data class BusType(val uuid: String, val name: String)
+
 /** The values the API accepts for `day_type`. */
 enum class DayType(val apiValue: String) {
     WEEKDAY("weekday"),
@@ -88,6 +90,9 @@ interface TransitRepository {
 
     /** Arrival and occupancy entries for the route, as riders reported them. */
     suspend fun live(routeUuid: String): List<LiveEntry>
+
+    /** Bus types in the order the API lists them. Default empty for older fakes. */
+    suspend fun busTypes(): List<BusType> = emptyList()
 }
 
 /** Guest browsing over the Dasaka API. See silver-sentinel-specs/Design/api/README.md. */
@@ -118,7 +123,7 @@ class ApiTransitRepository(
         }
 
     override suspend fun departures(routeUuid: String, dayType: DayType): List<Departure> {
-        val busTypes = busTypes()
+        val busTypes = busTypeNames()
         return allPages(
             "/api/routes/${encode(routeUuid)}/schedules",
             mapOf("day_type" to dayType.apiValue)
@@ -133,7 +138,7 @@ class ApiTransitRepository(
     }
 
     override suspend fun fares(routeUuid: String): List<Fare> {
-        val busTypes = busTypes()
+        val busTypes = busTypeNames()
         val order = busTypes.values.toList()
         return allPages("/api/routes/${encode(routeUuid)}/fares") {
             Fare(
@@ -148,11 +153,14 @@ class ApiTransitRepository(
     }
 
     override suspend fun live(routeUuid: String): List<LiveEntry> {
-        val busTypes = busTypes()
+        val busTypes = busTypeNames()
         return allPages("/api/routes/${encode(routeUuid)}/live") { liveEntry(it, busTypes) }
             .filterNotNull()
             .freshestFirst()
     }
+
+    override suspend fun busTypes(): List<BusType> =
+        allPages("/api/bus-types") { BusType(it.text("uuid"), it.text("name")) }
 
     /** Fare entries are not shown on the live page, so they give null. */
     private fun liveEntry(item: JSONObject, busTypes: Map<String, String>): LiveEntry? {
@@ -178,8 +186,8 @@ class ApiTransitRepository(
     }
 
     /** Bus type names by uuid, in the order the API lists them. */
-    private suspend fun busTypes(): Map<String, String> =
-        allPages("/api/bus-types") { it.text("uuid") to it.text("name") }.toMap()
+    private suspend fun busTypeNames(): Map<String, String> =
+        busTypes().associate { it.uuid to it.name }
 
     /**
      * Follows next_cursor until the list is complete. A record that appears twice is kept once,

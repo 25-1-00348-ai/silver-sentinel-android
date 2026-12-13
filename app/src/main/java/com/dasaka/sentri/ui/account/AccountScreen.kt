@@ -2,6 +2,8 @@ package com.dasaka.sentri.ui.account
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,6 +13,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -30,10 +33,22 @@ import androidx.compose.ui.unit.dp
 import com.dasaka.sentri.R
 import com.dasaka.sentri.data.IdTokenSource
 import com.dasaka.sentri.data.Profile
+import com.dasaka.sentri.ui.theme.AppLocale
+import com.dasaka.sentri.ui.theme.ThemeMode
 
-/** Sign in, the privacy notice, sign out and account deletion. */
+/** Sign in, the privacy notice, language and theme settings, sign out and account deletion. */
 @Composable
-fun AccountScreen(state: Account, actions: AccountActions, source: IdTokenSource) {
+fun AccountScreen(
+    state: Account,
+    actions: AccountActions,
+    source: IdTokenSource,
+    locale: AppLocale? = null,
+    onChooseLocale: ((AppLocale) -> Unit)? = null,
+    themeMode: ThemeMode? = null,
+    onChooseTheme: ((ThemeMode) -> Unit)? = null,
+    /** Debug-only local demo sign-in when Google OAuth is not set up; null in release builds. */
+    onDemoSignIn: (() -> Unit)? = null
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -44,8 +59,80 @@ fun AccountScreen(state: Account, actions: AccountActions, source: IdTokenSource
         when (state) {
             Account.Checking -> Working(R.string.account_checking)
             Account.SigningIn -> Working(R.string.account_signing_in)
-            is Account.SignedOut -> SignedOut(state, onSignIn = { actions.signIn(source) })
+            is Account.SignedOut -> SignedOut(
+                state = state,
+                onSignIn = { actions.signIn(source) },
+                onDemoSignIn = onDemoSignIn
+            )
             is Account.SignedIn -> SignedIn(state, actions, source)
+        }
+        if (locale != null && onChooseLocale != null) {
+            LanguageCard(locale, onChooseLocale)
+        }
+        if (themeMode != null && onChooseTheme != null) {
+            ThemeCard(themeMode, onChooseTheme)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LanguageCard(selected: AppLocale, onChoose: (AppLocale) -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                stringResource(R.string.language_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() }
+            )
+            Text(
+                stringResource(R.string.language_note),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    AppLocale.EN to R.string.language_en,
+                    AppLocale.FIL to R.string.language_fil,
+                    AppLocale.CEB to R.string.language_ceb
+                ).forEach { (option, label) ->
+                    FilterChip(
+                        selected = selected == option,
+                        onClick = { onChoose(option) },
+                        label = { Text(stringResource(label)) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ThemeCard(selected: ThemeMode, onChoose: (ThemeMode) -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                stringResource(R.string.theme_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() }
+            )
+            Text(
+                stringResource(R.string.theme_note),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    ThemeMode.SYSTEM to R.string.theme_system,
+                    ThemeMode.LIGHT to R.string.theme_light,
+                    ThemeMode.DARK to R.string.theme_dark
+                ).forEach { (option, label) ->
+                    FilterChip(
+                        selected = selected == option,
+                        onClick = { onChoose(option) },
+                        label = { Text(stringResource(label)) }
+                    )
+                }
+            }
         }
     }
 }
@@ -66,12 +153,26 @@ private fun Working(label: Int) {
 }
 
 @Composable
-private fun SignedOut(state: Account.SignedOut, onSignIn: () -> Unit) {
+private fun SignedOut(
+    state: Account.SignedOut,
+    onSignIn: () -> Unit,
+    onDemoSignIn: (() -> Unit)?
+) {
     Heading(R.string.account_signed_out_title)
     Text(stringResource(R.string.account_signed_out_body))
     state.error?.let { ErrorText(it) }
     Button(onClick = onSignIn, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.account_sign_in))
+    }
+    if (onDemoSignIn != null) {
+        OutlinedButton(onClick = onDemoSignIn, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.account_demo_sign_in))
+        }
+        Text(
+            stringResource(R.string.account_demo_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

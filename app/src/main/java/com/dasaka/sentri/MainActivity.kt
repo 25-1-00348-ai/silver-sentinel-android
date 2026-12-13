@@ -1,30 +1,58 @@
 package com.dasaka.sentri
 
+import android.content.Context
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.dasaka.sentri.data.AndroidLocationSource
 import com.dasaka.sentri.data.AppData
+import com.dasaka.sentri.data.FavoriteTarget
 import com.dasaka.sentri.data.GoogleIdTokenSource
+import com.dasaka.sentri.data.ReportType
+import com.dasaka.sentri.ui.account.Account
 import com.dasaka.sentri.ui.account.AccountScreen
 import com.dasaka.sentri.ui.account.AccountViewModel
 import com.dasaka.sentri.ui.account.Reporting
 import com.dasaka.sentri.ui.account.reportAccess
 import com.dasaka.sentri.ui.browse.BrowseScreen
 import com.dasaka.sentri.ui.browse.BrowseViewModel
+import com.dasaka.sentri.ui.browse.Loadable
+import com.dasaka.sentri.ui.favorites.FavoriteActions
+import com.dasaka.sentri.ui.favorites.FavoritesScreen
+import com.dasaka.sentri.ui.report.ReportScreen
+import com.dasaka.sentri.ui.report.ReportViewModel
+import com.dasaka.sentri.ui.theme.AppLocale
+import com.dasaka.sentri.ui.theme.LocalizedApp
 import com.dasaka.sentri.ui.theme.SentriTheme
+import com.dasaka.sentri.ui.theme.ThemeMode
+import com.dasaka.sentri.ui.theme.isDark
 
 class MainActivity : ComponentActivity() {
+    private val transit by lazy { AppData.repository() }
+
     private val viewModel: BrowseViewModel by viewModels {
         viewModelFactory {
             initializer {
-                BrowseViewModel(AppData.repository(), createSavedStateHandle())
+                BrowseViewModel(
+                    repository = transit,
+                    saved = createSavedStateHandle(),
+                    cache = AppData.cache(applicationContext)
+                )
             }
         }
     }
@@ -33,27 +61,176 @@ class MainActivity : ComponentActivity() {
         viewModelFactory { initializer { AccountViewModel(AppData.accounts()) } }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        // Needs this Activity to show Google's account sheet.
-        val idTokens = GoogleIdTokenSource(this, BuildConfig.GOOGLE_WEB_CLIENT_ID)
-        accountViewModel.start(idTokens)
-        setContent {
-            SentriTheme {
-                val state by viewModel.state.collectAsState()
-                val account by accountViewModel.state.collectAsState()
-                val responses by accountViewModel.responses.collectAsState()
-                BrowseScreen(
-                    state,
-                    viewModel,
-                    demoData = AppData.isDemo,
-                    account = { AccountScreen(account, accountViewModel, idTokens) },
-                    reporting = Reporting(account.reportAccess(), responses) { id, kind ->
-                        accountViewModel.respond(idTokens, id, kind)
+    private val reportViewModel: ReportViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                ReportViewModel(
+                    transit = transit,
+                    location = AndroidLocationSource(applicationContext),
+                    send = { draft ->
+                        val source = idTokens
+                            ?: error("IdTokenSource must be initialized in onCreate")
+                        accountViewModel.submitReport(source, draft)
                     }
                 )
             }
         }
+    }
+
+    // Needs this Activity to show Google's account sheet.
+    private var idTokens: GoogleIdTokenSource? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val tokens = GoogleIdTokenSource(this, BuildConfig.GOOGLE_WEB_CLIENT_ID)
+        val demoTokens = AppData.demoIdTokens()
+        idTokens = tokens
+        accountViewModel.start(tokens)
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedLocale = AppLocale.fromCode(prefs.getString(KEY_LOCALE, null))
+        val savedTheme = ThemeMode.fromPref(prefs.getString(KEY_THEME, null))
+        setContent {
+            var locale by rememberSaveable { mutableStateOf(savedLocale) }
+            var themeMode by rememberSaveable { mutableStateOf(savedTheme) }
+            val darkTheme = themeMode.isDark()
+            val state by viewModel.state.collectAsState()
+            val account by accountViewModel.state.collectAsState()
+            val responses by accountViewModel.responses.collectAsState()
+            val favorites by accountViewModel.favorites.collectAsState()
+            val favoriteError by accountViewModel.favoriteError.collectAsState()
+            val reportState by reportViewModel.state.collectAsState()
+
+            // Top bar uses dark teal in light mode and bright mint in dark mode, so status bar
+            // icons stay readable on both; navigation bar follows the bottom bar surface.
+            DisposableEffect(darkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (darkTheme) {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    }
+                )
+                onDispose {}
+            }
+
+            // Adopt the profile's saved language when the rider has not picked one locally yet.
+            LaunchedEffect(account) {
+                val signedIn = account as? Account.SignedIn ?: return@LaunchedEffect
+                if (!prefs.contains(KEY_LOCALE)) {
+                    locale = AppLocale.fromCode(signedIn.profile.locale)
+                }
+            }
+
+            val chooseLocale: (AppLocale) -> Unit = { chosen ->
+                locale = chosen
+                prefs.edit { putString(KEY_LOCALE, chosen.apiValue) }
+                accountViewModel.updateLocale(tokens, chosen.apiValue)
+            }
+
+            val chooseTheme: (ThemeMode) -> Unit = { chosen ->
+                themeMode = chosen
+                prefs.edit { putString(KEY_THEME, chosen.prefValue) }
+            }
+
+            val favoriteItems = (favorites as? Loadable.Loaded)?.items.orEmpty()
+            val canFavorite = account is Account.SignedIn &&
+                !(account as Account.SignedIn).profile.suspended &&
+                !(account as Account.SignedIn).profile.deletionRequested
+            val favoriteActions = FavoriteActions(
+                signedIn = canFavorite,
+                items = favoriteItems,
+                onToggleRoute = { routeUuid ->
+                    accountViewModel.toggleFavorite(tokens, FavoriteTarget.ROUTE, routeUuid)
+                },
+                onToggleStop = { stopUuid ->
+                    accountViewModel.toggleFavorite(tokens, FavoriteTarget.STOP, stopUuid)
+                }
+            )
+
+            LocalizedApp(locale) {
+                SentriTheme(darkTheme = darkTheme) {
+                    BrowseScreen(
+                        state = state,
+                        actions = viewModel,
+                        demoData = AppData.isDemo,
+                        account = {
+                            AccountScreen(
+                                state = account,
+                                actions = accountViewModel,
+                                source = tokens,
+                                locale = locale,
+                                onChooseLocale = chooseLocale,
+                                themeMode = themeMode,
+                                onChooseTheme = chooseTheme,
+                                onDemoSignIn = demoTokens?.let { demo ->
+                                    { accountViewModel.signIn(demo) }
+                                }
+                            )
+                        },
+                        reporting = Reporting(account.reportAccess(), responses) { id, kind ->
+                            accountViewModel.respond(tokens, id, kind)
+                        },
+                        saved = { onOpenAccount ->
+                            FavoritesScreen(
+                                account = account,
+                                favorites = favorites,
+                                error = favoriteError,
+                                routes = (state.routes as? Loadable.Loaded)?.items.orEmpty(),
+                                stopNames = state.knownStopNames,
+                                onOpenRoute = { route -> viewModel.openRoute(route) },
+                                onRemove = { uuid ->
+                                    accountViewModel.removeFavorite(tokens, uuid)
+                                },
+                                onRetry = { accountViewModel.loadFavorites(tokens) },
+                                onOpenAccount = onOpenAccount
+                            )
+                        },
+                        favorites = favoriteActions,
+                        report = { onOpenAccount, onDone ->
+                            ReportScreen(
+                                state = reportState,
+                                access = account.reportAccess(),
+                                actions = reportViewModel,
+                                onOpenAccount = onOpenAccount,
+                                onDone = onDone
+                            )
+                        },
+                        reportOpen = reportState.route != null,
+                        onOpenReport = {
+                            val selected = state.selected ?: return@BrowseScreen
+                            reportViewModel.open(
+                                route = selected,
+                                stops = (state.stops as? Loadable.Loaded)?.items.orEmpty(),
+                                fares = (state.fares as? Loadable.Loaded)?.items.orEmpty()
+                            )
+                        },
+                        onOpenFareReport = { origin, destination ->
+                            val selected = state.selected ?: return@BrowseScreen
+                            reportViewModel.open(
+                                route = selected,
+                                stops = (state.stops as? Loadable.Loaded)?.items.orEmpty(),
+                                fares = (state.fares as? Loadable.Loaded)?.items.orEmpty(),
+                                initialType = ReportType.FARE,
+                                initialOrigin = origin,
+                                initialDestination = destination
+                            )
+                        },
+                        onCloseReport = reportViewModel::close
+                    )
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val PREFS_NAME = "sentri_ui_prefs"
+        const val KEY_LOCALE = "locale"
+        const val KEY_THEME = "theme"
     }
 }

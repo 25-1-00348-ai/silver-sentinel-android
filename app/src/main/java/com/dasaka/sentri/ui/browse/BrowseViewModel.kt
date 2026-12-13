@@ -5,12 +5,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dasaka.sentri.data.ApiException
 import com.dasaka.sentri.data.BadReplyException
+import com.dasaka.sentri.data.CachedList
 import com.dasaka.sentri.data.DayType
 import com.dasaka.sentri.data.Departure
 import com.dasaka.sentri.data.Fare
 import com.dasaka.sentri.data.LiveEntry
 import com.dasaka.sentri.data.Route
 import com.dasaka.sentri.data.Stop
+import com.dasaka.sentri.data.TransitCache
 import com.dasaka.sentri.data.TransitRepository
 import java.io.IOException
 import java.time.DayOfWeek
@@ -47,7 +49,15 @@ data class BrowseState(
     val fares: Loadable<Fare> = Loadable.Loading,
     val live: Loadable<LiveEntry> = Loadable.Loading,
     val boarding: Stop? = null,
-    val alighting: Stop? = null
+    val alighting: Stop? = null,
+    /** Non-null when offline and showing cached catalog data from this timestamp. */
+    val offlineUpdatedAtMillis: Long? = null,
+    /** Stop names seen across opened routes, used to label saved stop favorites. */
+    val knownStopNames: Map<String, String> = emptyMap(),
+    /** True while a manual pull-to-refresh of routes is in flight. */
+    val refreshingRoutes: Boolean = false,
+    /** True while a manual pull-to-refresh of live entries is in flight. */
+    val refreshingLive: Boolean = false
 )
 
 /** What the rider can do on the screen. */
@@ -56,6 +66,9 @@ interface BrowseActions {
     fun search()
     fun clearSearch()
     fun loadRoutes()
+
+    /** Pull-to-refresh on Home: keeps loaded routes visible if the refresh fails. */
+    fun refreshRoutes() { loadRoutes() }
     fun openRoute(route: Route)
     fun closeRoute()
     fun loadStops()
@@ -66,6 +79,9 @@ interface BrowseActions {
 
     /** Reloads without showing the loading state, and keeps what is shown if it fails. */
     fun refreshLive()
+
+    /** Pull-to-refresh on the Live tab, showing the refresh indicator while loading. */
+    fun pullRefreshLive() { refreshLive() }
     fun chooseBoarding(stop: Stop)
     fun chooseAlighting(stop: Stop)
 }
@@ -74,7 +90,9 @@ class BrowseViewModel(
     private val repository: TransitRepository,
     // Brings the rider back to the same place after Android ends the app in the background.
     private val saved: SavedStateHandle = SavedStateHandle(),
-    private val today: () -> DayOfWeek = { LocalDate.now(ZoneId.of("Asia/Manila")).dayOfWeek }
+    private val today: () -> DayOfWeek = { LocalDate.now(ZoneId.of("Asia/Manila")).dayOfWeek },
+    private val cache: TransitCache? = null,
+    private val nowMillis: () -> Long = System::currentTimeMillis
 ) : ViewModel(), BrowseActions {
     private val mutableState = MutableStateFlow(restore())
     val state: StateFlow<BrowseState> = mutableState.asStateFlow()
@@ -110,10 +128,51 @@ class BrowseViewModel(
         val searched = mutableState.value.searched
         mutableState.update { it.copy(routes = Loadable.Loading) }
         routesJob = viewModelScope.launch {
-            val routes = load { repository.routes(searched) }
-            mutableState.update { it.copy(routes = routes) }
+            val (routes, cachedAt) = fetchRoutes(searched)
+            mutableState.update {
+                it.copy(
+                    routes = routes,
+                    offlineUpdatedAtMillis = if (routes is Loadable.Loaded) cachedAt else it.offlineUpdatedAtMillis
+                )
+            }
         }
     }
+
+    override fun refreshRoutes() {
+        routesJob?.cancel()
+        val searched = mutableState.value.searched
+        mutableState.update { it.copy(refreshingRoutes = true) }
+        routesJob = viewModelScope.launch {
+            try {
+                val (routes, cachedAt) = fetchRoutes(searched)
+                mutableState.update {
+                    if (routes is Loadable.Failed && it.routes is Loadable.Loaded) {
+                        it.copy(refreshingRoutes = false)
+                    } else {
+                        it.copy(
+                            routes = routes,
+                            offlineUpdatedAtMillis = if (routes is Loadable.Loaded) cachedAt else it.offlineUpdatedAtMillis,
+                            refreshingRoutes = false
+                        )
+                    }
+                }
+            } finally {
+                mutableState.update { it.copy(refreshingRoutes = false) }
+            }
+        }
+    }
+
+    private suspend fun fetchRoutes(searched: String) = loadWithCache(
+        fetch = { repository.routes(searched) },
+        onSave = { items -> if (searched.isEmpty()) cache?.saveRoutes(items, nowMillis()) },
+        onFallback = {
+            cache?.routes()?.let { cached ->
+                val matched = if (searched.isEmpty()) cached.items
+                else cached.items.filter { it.name.contains(searched, ignoreCase = true) }
+                CachedList(matched, cached.updatedAtMillis)
+            }
+        }
+    )
 
     override fun openRoute(route: Route) {
         change {
@@ -147,14 +206,20 @@ class BrowseViewModel(
         stopsJob?.cancel()
         mutableState.update { it.copy(stops = Loadable.Loading) }
         stopsJob = viewModelScope.launch {
-            val stops = load { repository.stops(route.uuid).sortedBy { it.rank } }
+            val (stops, cachedAt) = loadWithCache(
+                fetch = { repository.stops(route.uuid).sortedBy { it.rank } },
+                onSave = { items -> cache?.saveStops(route.uuid, items, nowMillis()) },
+                onFallback = { cache?.stops(route.uuid) }
+            )
             change { state ->
                 if (stops !is Loadable.Loaded) return@change state.copy(stops = stops)
                 // A chosen stop that is no longer on the route is cleared.
                 state.copy(
                     stops = stops,
                     boarding = stops.items.find { it.uuid == state.boarding?.uuid },
-                    alighting = stops.items.find { it.uuid == state.alighting?.uuid }
+                    alighting = stops.items.find { it.uuid == state.alighting?.uuid },
+                    offlineUpdatedAtMillis = cachedAt,
+                    knownStopNames = state.knownStopNames + stops.items.associate { it.uuid to it.name }
                 )
             }
         }
@@ -171,8 +236,17 @@ class BrowseViewModel(
         departuresJob?.cancel()
         mutableState.update { it.copy(departures = Loadable.Loading) }
         departuresJob = viewModelScope.launch {
-            val departures = load { repository.departures(route.uuid, dayType) }
-            mutableState.update { it.copy(departures = departures) }
+            val (departures, cachedAt) = loadWithCache(
+                fetch = { repository.departures(route.uuid, dayType) },
+                onSave = { items -> cache?.saveDepartures(route.uuid, dayType, items, nowMillis()) },
+                onFallback = { cache?.departures(route.uuid, dayType) }
+            )
+            mutableState.update {
+                it.copy(
+                    departures = departures,
+                    offlineUpdatedAtMillis = cachedAt ?: it.offlineUpdatedAtMillis.takeIf { departures !is Loadable.Loaded }
+                )
+            }
         }
     }
 
@@ -181,8 +255,17 @@ class BrowseViewModel(
         faresJob?.cancel()
         mutableState.update { it.copy(fares = Loadable.Loading) }
         faresJob = viewModelScope.launch {
-            val fares = load { repository.fares(route.uuid) }
-            mutableState.update { it.copy(fares = fares) }
+            val (fares, cachedAt) = loadWithCache(
+                fetch = { repository.fares(route.uuid) },
+                onSave = { items -> cache?.saveFares(route.uuid, items, nowMillis()) },
+                onFallback = { cache?.fares(route.uuid) }
+            )
+            mutableState.update {
+                it.copy(
+                    fares = fares,
+                    offlineUpdatedAtMillis = cachedAt ?: it.offlineUpdatedAtMillis.takeIf { fares !is Loadable.Loaded }
+                )
+            }
         }
     }
 
@@ -196,15 +279,27 @@ class BrowseViewModel(
         }
     }
 
-    override fun refreshLive() {
+    override fun refreshLive() = reloadLive(showIndicator = false)
+
+    override fun pullRefreshLive() = reloadLive(showIndicator = true)
+
+    private fun reloadLive(showIndicator: Boolean) {
         val route = mutableState.value.selected ?: return
         liveJob?.cancel()
+        if (showIndicator) mutableState.update { it.copy(refreshingLive = true) }
         liveJob = viewModelScope.launch {
-            val live = load { repository.live(route.uuid) }
-            // A failed refresh should not wipe out entries the rider is reading.
-            mutableState.update {
-                if (live is Loadable.Failed && it.live is Loadable.Loaded) it
-                else it.copy(live = live)
+            try {
+                val live = load { repository.live(route.uuid) }
+                // A failed refresh should not wipe out entries the rider is reading.
+                mutableState.update {
+                    if (live is Loadable.Failed && it.live is Loadable.Loaded) {
+                        it.copy(refreshingLive = false)
+                    } else {
+                        it.copy(live = live, refreshingLive = false)
+                    }
+                }
+            } finally {
+                if (showIndicator) mutableState.update { it.copy(refreshingLive = false) }
             }
         }
     }
@@ -255,5 +350,23 @@ class BrowseViewModel(
         Loadable.Failed(null, badReply = true)
     } catch (e: IOException) {
         Loadable.Failed(null)
+    }
+
+    private suspend fun <T> loadWithCache(
+        fetch: suspend () -> List<T>,
+        onSave: (List<T>) -> Unit,
+        onFallback: () -> CachedList<T>?
+    ): Pair<Loadable<T>, Long?> = try {
+        val items = fetch()
+        onSave(items)
+        Loadable.Loaded(items) to null
+    } catch (e: ApiException) {
+        Loadable.Failed(e.message) to null
+    } catch (e: BadReplyException) {
+        Loadable.Failed(null, badReply = true) to null
+    } catch (e: IOException) {
+        val cached = onFallback()
+        if (cached != null) Loadable.Loaded(cached.items) to cached.updatedAtMillis
+        else Loadable.Failed(null) to null
     }
 }

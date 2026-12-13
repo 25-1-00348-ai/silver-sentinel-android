@@ -5,11 +5,16 @@ import androidx.lifecycle.viewModelScope
 import com.dasaka.sentri.data.AccountRepository
 import com.dasaka.sentri.data.ApiException
 import com.dasaka.sentri.data.BadReplyException
+import com.dasaka.sentri.data.Favorite
+import com.dasaka.sentri.data.FavoriteTarget
 import com.dasaka.sentri.data.IdTokenResult
 import com.dasaka.sentri.data.IdTokenSource
 import com.dasaka.sentri.data.Profile
+import com.dasaka.sentri.data.ReportDraft
 import com.dasaka.sentri.data.ResponseKind
+import com.dasaka.sentri.ui.browse.Loadable
 import java.io.IOException
+import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +34,9 @@ enum class SignInProblem {
 
 /** [message] is the server's own text, for [SignInProblem.SERVER]. */
 data class SignInError(val problem: SignInProblem, val message: String? = null)
+
+/** Thrown by [AccountViewModel.submitReport] when the session expired and silent re-auth failed. */
+class SessionExpiredException : IOException("Session ended")
 
 sealed interface Account {
     /** The one silent attempt at launch. */
@@ -56,8 +64,20 @@ interface AccountActions {
     fun acceptNotice(source: IdTokenSource)
     fun deleteAccount(source: IdTokenSource)
 
-    /** Says whether a live report is still true ([ResponseKind.CONFIRM]) or wrong. */
+    /** Says whether a live report is still true ([ResponseKind.CONFIRM]), wrong, or flagged. */
     fun respond(source: IdTokenSource, reportUuid: String, kind: ResponseKind)
+
+    /** Saves the rider's UI language (`en`, `fil`, or `ceb`) on the account when signed in. */
+    fun updateLocale(source: IdTokenSource, locale: String) {}
+
+    /** Reloads saved favorite routes and stops for the signed-in rider. */
+    fun loadFavorites(source: IdTokenSource) {}
+
+    /** Toggles a route or stop favorite for the signed-in rider. */
+    fun toggleFavorite(source: IdTokenSource, targetType: FavoriteTarget, targetUuid: String) {}
+
+    /** Removes a saved favorite by its uuid. */
+    fun removeFavorite(source: IdTokenSource, favoriteUuid: String) {}
 }
 
 /**
@@ -66,7 +86,8 @@ interface AccountActions {
  */
 class AccountViewModel(
     private val repository: AccountRepository,
-    private val noticeVersion: String = PRIVACY_NOTICE_VERSION
+    private val noticeVersion: String = PRIVACY_NOTICE_VERSION,
+    private val mintUuid: () -> String = { UUID.randomUUID().toString() }
 ) : ViewModel(), AccountActions {
     private val mutableState = MutableStateFlow<Account>(Account.Checking)
     val state: StateFlow<Account> = mutableState.asStateFlow()
@@ -75,6 +96,12 @@ class AccountViewModel(
 
     /** What the rider has said about each report, by report id. Lost when the app closes. */
     val responses: StateFlow<Map<String, ResponseStatus>> = mutableResponses.asStateFlow()
+
+    private val mutableFavorites = MutableStateFlow<Loadable<Favorite>>(Loadable.Loaded(emptyList()))
+    val favorites: StateFlow<Loadable<Favorite>> = mutableFavorites.asStateFlow()
+
+    private val mutableFavoriteError = MutableStateFlow<SignInError?>(null)
+    val favoriteError: StateFlow<SignInError?> = mutableFavoriteError.asStateFlow()
 
     private var token: String? = null
     private var started = false
@@ -88,7 +115,7 @@ class AccountViewModel(
         viewModelScope.launch {
             val result = source.get(silent = true)
             // Nothing to say if there is no account to sign in with yet.
-            if (result is IdTokenResult.Token) exchange(result.value) else {
+            if (result is IdTokenResult.Token) exchange(result.value, source) else {
                 mutableState.value = Account.SignedOut()
             }
         }
@@ -99,7 +126,7 @@ class AccountViewModel(
         mutableState.value = Account.SigningIn
         viewModelScope.launch {
             when (val result = source.get(silent = false)) {
-                is IdTokenResult.Token -> exchange(result.value)
+                is IdTokenResult.Token -> exchange(result.value, source)
                 IdTokenResult.Cancelled -> mutableState.value = Account.SignedOut()
                 IdTokenResult.NoAccount -> signedOut(SignInProblem.NO_GOOGLE_ACCOUNT)
                 IdTokenResult.NotConfigured -> signedOut(SignInProblem.NOT_CONFIGURED)
@@ -111,6 +138,8 @@ class AccountViewModel(
     override fun signOut(source: IdTokenSource) {
         token = null
         mutableResponses.value = emptyMap()
+        mutableFavorites.value = Loadable.Loaded(emptyList())
+        mutableFavoriteError.value = null
         mutableState.value = Account.SignedOut()
         viewModelScope.launch { source.clear() }
     }
@@ -129,6 +158,114 @@ class AccountViewModel(
         }
     }
 
+    override fun updateLocale(source: IdTokenSource, locale: String) {
+        val current = mutableState.value as? Account.SignedIn ?: return
+        if (current.profile.suspended || current.profile.deletionRequested) return
+        viewModelScope.launch {
+            try {
+                authorized(source) { t -> repository.updateLocale(t, locale) }
+                mutableState.update {
+                    (it as? Account.SignedIn)?.copy(profile = it.profile.copy(locale = locale))
+                        ?: it
+                }
+            } catch (e: Exception) {
+                if (e is SessionEnded || (e is ApiException && e.opCode == "UNAUTHENTICATED")) {
+                    endSession()
+                }
+                // Local UI switch still takes effect even if syncing the preference fails.
+            }
+        }
+    }
+
+    override fun loadFavorites(source: IdTokenSource) {
+        val current = mutableState.value as? Account.SignedIn ?: return
+        if (current.profile.suspended || current.profile.deletionRequested) return
+        mutableFavorites.value = Loadable.Loading
+        mutableFavoriteError.value = null
+        viewModelScope.launch {
+            try {
+                val items = authorized(source) { t -> repository.favorites(t) }
+                mutableFavorites.value = Loadable.Loaded(items)
+            } catch (e: Exception) {
+                if (e is SessionEnded || (e is ApiException && e.opCode == "UNAUTHENTICATED")) {
+                    return@launch endSession()
+                }
+                mutableFavorites.value = when (e) {
+                    is ApiException -> Loadable.Failed(e.message)
+                    is BadReplyException -> Loadable.Failed(null, badReply = true)
+                    is IOException -> Loadable.Failed(null)
+                    else -> throw e
+                }
+            }
+        }
+    }
+
+    override fun toggleFavorite(
+        source: IdTokenSource,
+        targetType: FavoriteTarget,
+        targetUuid: String
+    ) {
+        val current = mutableState.value as? Account.SignedIn ?: return
+        if (current.profile.suspended || current.profile.deletionRequested) return
+        val existing = (mutableFavorites.value as? Loadable.Loaded)?.items?.find {
+            it.targetType == targetType &&
+                (if (targetType == FavoriteTarget.ROUTE) it.routeUuid else it.stopUuid) == targetUuid
+        }
+        if (existing != null) {
+            removeFavorite(source, existing.uuid)
+            return
+        }
+        val uuid = mintUuid()
+        mutableFavoriteError.value = null
+        viewModelScope.launch {
+            try {
+                authorized(source) { t ->
+                    repository.addFavorite(t, uuid, targetType, targetUuid)
+                }
+                val added = Favorite(
+                    uuid = uuid,
+                    targetType = targetType,
+                    routeUuid = if (targetType == FavoriteTarget.ROUTE) targetUuid else null,
+                    stopUuid = if (targetType == FavoriteTarget.STOP) targetUuid else null
+                )
+                mutableFavorites.update { state ->
+                    val items = (state as? Loadable.Loaded)?.items.orEmpty()
+                    if (items.any { it.uuid == added.uuid }) state
+                    else Loadable.Loaded(items + added)
+                }
+            } catch (e: Exception) {
+                if (e is SessionEnded || (e is ApiException && e.opCode == "UNAUTHENTICATED")) {
+                    return@launch endSession()
+                }
+                if (e is ApiException && e.opCode == "CONFLICT") {
+                    loadFavorites(source)
+                    return@launch
+                }
+                mutableFavoriteError.value = errorOf(e) ?: throw e
+            }
+        }
+    }
+
+    override fun removeFavorite(source: IdTokenSource, favoriteUuid: String) {
+        val current = mutableState.value as? Account.SignedIn ?: return
+        if (current.profile.suspended || current.profile.deletionRequested) return
+        mutableFavoriteError.value = null
+        viewModelScope.launch {
+            try {
+                authorized(source) { t -> repository.removeFavorite(t, favoriteUuid) }
+                mutableFavorites.update { state ->
+                    val items = (state as? Loadable.Loaded)?.items ?: return@update state
+                    Loadable.Loaded(items.filterNot { it.uuid == favoriteUuid })
+                }
+            } catch (e: Exception) {
+                if (e is SessionEnded || (e is ApiException && e.opCode == "UNAUTHENTICATED")) {
+                    return@launch endSession()
+                }
+                mutableFavoriteError.value = errorOf(e) ?: throw e
+            }
+        }
+    }
+
     override fun respond(source: IdTokenSource, reportUuid: String, kind: ResponseKind) {
         if (mutableState.value !is Account.SignedIn) return
         if (mutableResponses.value[reportUuid] == ResponseStatus.Sending) return
@@ -139,12 +276,35 @@ class AccountViewModel(
                 setResponse(reportUuid, ResponseStatus.Done(kind))
             } catch (e: Exception) {
                 if (e is SessionEnded || (e is ApiException && e.opCode == "UNAUTHENTICATED")) {
-                    mutableResponses.value = emptyMap()
-                    return@launch signedOut(SignInProblem.SESSION_ENDED)
+                    return@launch endSession()
                 }
                 setResponse(reportUuid, problemOf(e) ?: throw e)
             }
         }
+    }
+
+    /** Submits a rider report using the in-memory session token, refreshing silently once if needed. */
+    suspend fun submitReport(source: IdTokenSource, report: ReportDraft) {
+        if (mutableState.value !is Account.SignedIn) {
+            throw SessionExpiredException()
+        }
+        try {
+            authorized(source) { t -> repository.submitReport(t, report) }
+        } catch (e: Exception) {
+            if (e is SessionEnded || (e is ApiException && e.opCode == "UNAUTHENTICATED")) {
+                endSession()
+                throw SessionExpiredException()
+            }
+            throw e
+        }
+    }
+
+    private fun endSession() {
+        token = null
+        mutableResponses.value = emptyMap()
+        mutableFavorites.value = Loadable.Loaded(emptyList())
+        mutableFavoriteError.value = null
+        signedOut(SignInProblem.SESSION_ENDED)
     }
 
     private fun setResponse(reportUuid: String, status: ResponseStatus) {
@@ -165,11 +325,14 @@ class AccountViewModel(
         else -> null
     }
 
-    private suspend fun exchange(idToken: String) {
+    private suspend fun exchange(idToken: String, source: IdTokenSource) {
         try {
             val session = repository.signIn(idToken)
             token = session.token
             mutableState.value = Account.SignedIn(session.profile)
+            if (!session.profile.suspended && !session.profile.deletionRequested) {
+                loadFavorites(source)
+            }
         } catch (e: Exception) {
             mutableState.value = Account.SignedOut(errorOf(e) ?: throw e)
         }
@@ -204,7 +367,7 @@ class AccountViewModel(
                 mutableState.value = Account.SignedIn(authorized(source, block))
             } catch (e: Exception) {
                 if (e is SessionEnded || (e is ApiException && e.opCode == "UNAUTHENTICATED")) {
-                    return@launch signedOut(SignInProblem.SESSION_ENDED)
+                    return@launch endSession()
                 }
                 val error = errorOf(e) ?: throw e
                 mutableState.update {
