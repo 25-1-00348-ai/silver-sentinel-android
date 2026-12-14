@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dasaka.sentri.data.ApiException
 import com.dasaka.sentri.data.BusType
 import com.dasaka.sentri.data.DayType
 import com.dasaka.sentri.data.Departure
@@ -131,8 +132,55 @@ class ReportScreenTest {
         show(onSend = { throw IOException("offline") })
 
         compose.onNodeWithText("Bus has arrived").performScrollTo().performClick()
-        compose.onNodeWithText("Submit using stop list").performScrollTo().performClick()
+        compose.onNodeWithText("Send report").performScrollTo().performClick()
 
         compose.onNodeWithText("Waiting for signal").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun tooFarOffersOnlyRetryAndCancelWithoutStopListBypass() {
+        show(onSend = { throw ApiException("TOO_FAR", "Too far") })
+
+        compose.onNodeWithText("Bus has arrived").performScrollTo().performClick()
+        compose.onNodeWithText("Send report").performScrollTo().performClick()
+
+        compose.onNodeWithText("Move closer to retry, or cancel", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Retry location").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Submit using stop list").assertDoesNotExist()
+    }
+
+    @Test
+    fun routeSwitcherAllowsChangingCorridorDirectionOnReportScreen() {
+        val reverse = Route("r2", "BO", "Baybay to Ormoc", "Baybay", "Ormoc")
+        var switchedTo: Route? = null
+        val vm = ReportViewModel(
+            transit = transit,
+            location = object : LocationSource {
+                override suspend fun current() =
+                    LocationResult.Fix(ReportLocation(11.0, 124.6, 15.0))
+            },
+            send = {}
+        )
+        vm.open(route, stops, fares)
+        compose.setContent {
+            val state by vm.state.collectAsState()
+            ReportScreen(
+                state = state,
+                access = ReportAccess.ALLOWED,
+                actions = vm,
+                onOpenAccount = {},
+                onDone = {},
+                routes = listOf(route, reverse),
+                onChangeRoute = { switchedTo = it },
+                requestPermissionOnSend = false
+            )
+        }
+
+        compose.onNodeWithText("Change").performClick()
+        compose.onNodeWithText("Baybay to Ormoc").performClick()
+
+        assertEquals(reverse, switchedTo)
     }
 }

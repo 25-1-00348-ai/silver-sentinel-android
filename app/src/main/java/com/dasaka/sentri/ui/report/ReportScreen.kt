@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -25,10 +26,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -41,6 +44,7 @@ import com.dasaka.sentri.R
 import com.dasaka.sentri.data.FareClass
 import com.dasaka.sentri.data.LiveValue
 import com.dasaka.sentri.data.ReportType
+import com.dasaka.sentri.data.Route
 import com.dasaka.sentri.data.Stop
 import com.dasaka.sentri.ui.account.ReportAccess
 import com.dasaka.sentri.ui.browse.FailedBlock
@@ -65,6 +69,8 @@ fun ReportScreen(
     actions: ReportActions,
     onOpenAccount: () -> Unit,
     onDone: () -> Unit,
+    routes: List<Route> = emptyList(),
+    onChangeRoute: ((Route) -> Unit)? = null,
     /** Disabled in tests that fake location without launching Android's permission sheet. */
     requestPermissionOnSend: Boolean = true
 ) {
@@ -89,22 +95,59 @@ fun ReportScreen(
         }
     }
 
+    val scrollState = rememberScrollState()
+    LaunchedEffect(state.sendState) {
+        if (state.sendState != SendState.Ready) {
+            scrollState.animateScrollTo(0)
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Pre-filled route context.
+        // Pre-filled route context, with optional switcher when multiple corridor routes exist.
         Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    stringResource(R.string.report_route_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(route.name, style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        stringResource(R.string.report_route_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(route.name, style = MaterialTheme.typography.titleMedium)
+                }
+                if (routes.size > 1 && onChangeRoute != null) {
+                    var routeMenuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(onClick = { routeMenuOpen = true }) {
+                            Text(stringResource(R.string.report_change_route))
+                        }
+                        DropdownMenu(
+                            expanded = routeMenuOpen,
+                            onDismissRequest = { routeMenuOpen = false }
+                        ) {
+                            routes.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(option.name) },
+                                    onClick = {
+                                        routeMenuOpen = false
+                                        if (option.uuid != route.uuid) onChangeRoute(option)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -112,6 +155,17 @@ fun ReportScreen(
             AccessGate(access, onOpenAccount)
             return
         }
+
+        // Keep send status above the fold so riders never miss progress or errors.
+        SendStatusBanner(
+            sendState = state.sendState,
+            onRetryLocation = sendWithLocation,
+            onSubmitWithStopList = { actions.submit(useLocation = false) },
+            onRetryQueued = sendWithLocation,
+            onOpenAccount = onOpenAccount,
+            onReset = actions::resetForAnother,
+            onDone = onDone
+        )
 
         // Bus type is required immediately after route.
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -296,16 +350,6 @@ fun ReportScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        SendStatusBanner(
-            sendState = state.sendState,
-            onRetryLocation = sendWithLocation,
-            onSubmitWithStopList = { actions.submit(useLocation = false) },
-            onRetryQueued = actions::retryQueued,
-            onOpenAccount = onOpenAccount,
-            onReset = actions::resetForAnother,
-            onDone = onDone
-        )
-
         val busy = state.sendState == SendState.CheckingLocation ||
             state.sendState == SendState.Sending
         val bannerOwnsActions = state.sendState is SendState.Sent ||
@@ -318,21 +362,12 @@ fun ReportScreen(
                     ReportProblem.NO_PERMISSION
                 ))
         if (!bannerOwnsActions) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = sendWithLocation,
-                    enabled = state.canSubmit && !busy,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(stringResource(R.string.report_send))
-                }
-                OutlinedButton(
-                    onClick = { actions.submit(useLocation = false) },
-                    enabled = state.canSubmit && !busy,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(stringResource(R.string.report_submit_stop_list))
-                }
+            Button(
+                onClick = sendWithLocation,
+                enabled = state.canSubmit && !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.report_send))
             }
         }
     }
@@ -415,7 +450,12 @@ private fun SendStatusBanner(
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(stringResource(R.string.report_waiting_signal_note))
-                    Button(onClick = onRetryQueued) { Text(stringResource(R.string.retry)) }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onRetryQueued) { Text(stringResource(R.string.retry)) }
+                        OutlinedButton(onClick = onReset) {
+                            Text(stringResource(R.string.delete_cancel))
+                        }
+                    }
                 }
                 SendState.Discarded -> {
                     Text(stringResource(R.string.report_discarded))
@@ -427,7 +467,14 @@ private fun SendStatusBanner(
                     Text(reportProblemText(sendState))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         when (sendState.problem) {
-                            ReportProblem.TOO_FAR,
+                            ReportProblem.TOO_FAR -> {
+                                Button(onClick = onRetryLocation) {
+                                    Text(stringResource(R.string.report_retry_location))
+                                }
+                                OutlinedButton(onClick = onDone) {
+                                    Text(stringResource(R.string.delete_cancel))
+                                }
+                            }
                             ReportProblem.LOCATION_INACCURATE,
                             ReportProblem.NO_PERMISSION -> {
                                 OutlinedButton(onClick = onRetryLocation) {
@@ -466,6 +513,7 @@ private fun reportProblemText(failed: SendState.Failed): String = when (failed.p
     ReportProblem.CONFLICT -> stringResource(R.string.report_err_conflict)
     ReportProblem.SUSPENDED -> stringResource(R.string.account_suspended)
     ReportProblem.DELETION_PENDING -> stringResource(R.string.account_deletion_pending)
+    ReportProblem.UNAVAILABLE -> stringResource(R.string.report_err_unavailable)
     ReportProblem.SESSION_ENDED -> stringResource(R.string.sign_in_session_ended)
     ReportProblem.OTHER -> failed.message ?: stringResource(R.string.error_bad_reply)
 }

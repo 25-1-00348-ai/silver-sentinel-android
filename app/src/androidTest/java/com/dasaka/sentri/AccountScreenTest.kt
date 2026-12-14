@@ -150,4 +150,15 @@ class AccountScreenTest {
 
         compose.onNodeWithText("Signed in").assertIsDisplayed()
     }
+
+    @Test
+    fun privacyAndLegalLinksAreAccessibleAfterConsent() {
+        show(Account.SignedIn(profile()))
+
+        compose.onNodeWithText("Privacy and legal").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Privacy Policy").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Terms of Use").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Cookie Notice").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Data Deletion Info").performScrollTo().assertIsDisplayed()
+    }
 }

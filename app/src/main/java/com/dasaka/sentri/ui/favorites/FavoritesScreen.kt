@@ -56,6 +56,7 @@ fun FavoritesScreen(
     error: SignInError?,
     routes: List<Route>,
     stopNames: Map<String, String> = emptyMap(),
+    stopRoutes: Map<String, Route> = emptyMap(),
     onOpenRoute: (Route) -> Unit,
     onRemove: (favoriteUuid: String) -> Unit,
     onRetry: () -> Unit,
@@ -157,8 +158,11 @@ fun FavoritesScreen(
                                 items(stopFavorites, key = { "fav-stop-${it.uuid}" }) { fav ->
                                     val name = fav.stopUuid?.let(stopNames::get)
                                         ?: stringResource(R.string.saved_unknown_stop)
+                                    val parentRoute = fav.stopUuid?.let(stopRoutes::get)
                                     SavedStopCard(
                                         name = name,
+                                        subtitle = parentRoute?.name,
+                                        onOpen = parentRoute?.let { { onOpenRoute(it) } },
                                         onRemove = { onRemove(fav.uuid) }
                                     )
                                 }
@@ -221,8 +225,13 @@ private fun SavedRouteCard(
 }
 
 @Composable
-private fun SavedStopCard(name: String, onRemove: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+private fun SavedStopCard(
+    name: String,
+    subtitle: String? = null,
+    onOpen: (() -> Unit)? = null,
+    onRemove: () -> Unit
+) {
+    val content: @Composable () -> Unit = {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -230,7 +239,12 @@ private fun SavedStopCard(name: String, onRemove: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text(name, style = MaterialTheme.typography.titleMedium)
+                if (subtitle != null) {
+                    Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             IconButton(onClick = onRemove) {
                 Icon(
                     painterResource(R.drawable.ic_bookmark),
@@ -240,6 +254,11 @@ private fun SavedStopCard(name: String, onRemove: () -> Unit) {
             }
         }
     }
+    if (onOpen != null) {
+        Card(onClick = onOpen, modifier = Modifier.fillMaxWidth()) { content() }
+    } else {
+        Card(modifier = Modifier.fillMaxWidth()) { content() }
+    }
 }
 
 @Composable
@@ -247,6 +266,8 @@ private fun FavoriteErrorText(error: SignInError) {
     val text = when (error.problem) {
         SignInProblem.OFFLINE -> stringResource(R.string.error_offline)
         SignInProblem.BAD_REPLY -> stringResource(R.string.error_bad_reply)
+        SignInProblem.CONFLICT -> stringResource(R.string.saved_err_conflict)
+        SignInProblem.UNAVAILABLE -> stringResource(R.string.report_err_unavailable)
         SignInProblem.SERVER -> error.message ?: stringResource(R.string.error_bad_reply)
         else -> stringResource(R.string.error_bad_reply)
     }

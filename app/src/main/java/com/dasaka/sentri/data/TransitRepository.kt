@@ -104,6 +104,10 @@ class ApiTransitRepository(
 ) : TransitRepository {
     private val request: (String) -> String = fetch ?: { httpGet(it, timeoutMillis) }
 
+    // Bus types are static catalog data; keep in memory so 45 s live polls do not re-fetch them.
+    @Volatile
+    private var cachedBusTypes: List<BusType>? = null
+
     override suspend fun routes(query: String): List<Route> {
         val search = if (query.isEmpty()) emptyMap() else mapOf("q" to query)
         return allPages("/api/routes", search) {
@@ -159,8 +163,12 @@ class ApiTransitRepository(
             .freshestFirst()
     }
 
-    override suspend fun busTypes(): List<BusType> =
-        allPages("/api/bus-types") { BusType(it.text("uuid"), it.text("name")) }
+    override suspend fun busTypes(): List<BusType> {
+        cachedBusTypes?.let { return it }
+        return allPages("/api/bus-types") { BusType(it.text("uuid"), it.text("name")) }.also {
+            if (it.isNotEmpty()) cachedBusTypes = it
+        }
+    }
 
     /** Fare entries are not shown on the live page, so they give null. */
     private fun liveEntry(item: JSONObject, busTypes: Map<String, String>): LiveEntry? {

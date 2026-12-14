@@ -27,9 +27,20 @@ import kotlinx.coroutines.launch
  */
 const val PRIVACY_NOTICE_VERSION = "2026-11-30"
 const val PRIVACY_URL = "https://silver-sentinel-web.vercel.app/privacy"
+const val TERMS_URL = "https://silver-sentinel-web.vercel.app/terms"
+const val COOKIES_URL = "https://silver-sentinel-web.vercel.app/cookies"
+const val DATA_DELETION_URL = "https://silver-sentinel-web.vercel.app/data-deletion"
 
 enum class SignInProblem {
-    OFFLINE, BAD_REPLY, SERVER, NOT_CONFIGURED, NO_GOOGLE_ACCOUNT, GOOGLE_FAILED, SESSION_ENDED
+    OFFLINE,
+    BAD_REPLY,
+    SERVER,
+    CONFLICT,
+    UNAVAILABLE,
+    NOT_CONFIGURED,
+    NO_GOOGLE_ACCOUNT,
+    GOOGLE_FAILED,
+    SESSION_ENDED
 }
 
 /** [message] is the server's own text, for [SignInProblem.SERVER]. */
@@ -267,7 +278,13 @@ class AccountViewModel(
     }
 
     override fun respond(source: IdTokenSource, reportUuid: String, kind: ResponseKind) {
-        if (mutableState.value !is Account.SignedIn) return
+        val current = mutableState.value as? Account.SignedIn ?: return
+        if (current.profile.suspended ||
+            current.profile.deletionRequested ||
+            current.profile.needsNotice(noticeVersion)
+        ) {
+            return
+        }
         if (mutableResponses.value[reportUuid] == ResponseStatus.Sending) return
         setResponse(reportUuid, ResponseStatus.Sending)
         viewModelScope.launch {
@@ -318,6 +335,9 @@ class AccountViewModel(
             "CONFLICT" -> ResponseStatus.Problem(ResponseProblem.OPPOSITE)
             "NOT_FOUND" -> ResponseStatus.Problem(ResponseProblem.NOT_FOUND)
             "CONSENT_REQUIRED" -> ResponseStatus.Problem(ResponseProblem.CONSENT)
+            "SUSPENDED" -> ResponseStatus.Problem(ResponseProblem.SUSPENDED)
+            "DELETION_PENDING" -> ResponseStatus.Problem(ResponseProblem.DELETION_PENDING)
+            "UNAVAILABLE" -> ResponseStatus.Problem(ResponseProblem.UNAVAILABLE)
             else -> ResponseStatus.Problem(ResponseProblem.OTHER, e.message)
         }
         is BadReplyException -> ResponseStatus.Problem(ResponseProblem.OTHER)
@@ -379,7 +399,11 @@ class AccountViewModel(
 
     /** Null for anything that is not a network or server problem, so bugs are not hidden. */
     private fun errorOf(e: Exception): SignInError? = when (e) {
-        is ApiException -> SignInError(SignInProblem.SERVER, e.message)
+        is ApiException -> when (e.opCode) {
+            "CONFLICT" -> SignInError(SignInProblem.CONFLICT, e.message)
+            "UNAVAILABLE" -> SignInError(SignInProblem.UNAVAILABLE, e.message)
+            else -> SignInError(SignInProblem.SERVER, e.message)
+        }
         is BadReplyException -> SignInError(SignInProblem.BAD_REPLY)
         is IOException -> SignInError(SignInProblem.OFFLINE)
         else -> null

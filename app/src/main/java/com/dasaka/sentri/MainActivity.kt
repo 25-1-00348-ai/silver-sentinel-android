@@ -23,6 +23,7 @@ import com.dasaka.sentri.data.AndroidLocationSource
 import com.dasaka.sentri.data.AppData
 import com.dasaka.sentri.data.FavoriteTarget
 import com.dasaka.sentri.data.GoogleIdTokenSource
+import com.dasaka.sentri.data.IdTokenSource
 import com.dasaka.sentri.data.ReportType
 import com.dasaka.sentri.ui.account.Account
 import com.dasaka.sentri.ui.account.AccountScreen
@@ -71,14 +72,15 @@ class MainActivity : ComponentActivity() {
                         val source = idTokens
                             ?: error("IdTokenSource must be initialized in onCreate")
                         accountViewModel.submitReport(source, draft)
-                    }
+                    },
+                    cache = AppData.cache(applicationContext)
                 )
             }
         }
     }
 
-    // Needs this Activity to show Google's account sheet.
-    private var idTokens: GoogleIdTokenSource? = null
+    // Active token source: Google Credential Manager, or debug demo source when testing locally.
+    private var idTokens: IdTokenSource? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -93,6 +95,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             var locale by rememberSaveable { mutableStateOf(savedLocale) }
             var themeMode by rememberSaveable { mutableStateOf(savedTheme) }
+            var usingDemoAccount by rememberSaveable { mutableStateOf(false) }
+            val activeTokens: IdTokenSource =
+                if (usingDemoAccount && demoTokens != null) demoTokens else tokens
+            idTokens = activeTokens
             val darkTheme = themeMode.isDark()
             val state by viewModel.state.collectAsState()
             val account by accountViewModel.state.collectAsState()
@@ -100,6 +106,15 @@ class MainActivity : ComponentActivity() {
             val favorites by accountViewModel.favorites.collectAsState()
             val favoriteError by accountViewModel.favoriteError.collectAsState()
             val reportState by reportViewModel.state.collectAsState()
+
+            // Reset demo flag when signed out so real sign-in uses Google tokens again.
+            LaunchedEffect(account) {
+                if (account is Account.SignedOut) usingDemoAccount = false
+                val signedIn = account as? Account.SignedIn ?: return@LaunchedEffect
+                if (!prefs.contains(KEY_LOCALE)) {
+                    locale = AppLocale.fromCode(signedIn.profile.locale)
+                }
+            }
 
             // Top bar uses dark teal in light mode and bright mint in dark mode, so status bar
             // icons stay readable on both; navigation bar follows the bottom bar surface.
@@ -119,18 +134,10 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
 
-            // Adopt the profile's saved language when the rider has not picked one locally yet.
-            LaunchedEffect(account) {
-                val signedIn = account as? Account.SignedIn ?: return@LaunchedEffect
-                if (!prefs.contains(KEY_LOCALE)) {
-                    locale = AppLocale.fromCode(signedIn.profile.locale)
-                }
-            }
-
             val chooseLocale: (AppLocale) -> Unit = { chosen ->
                 locale = chosen
                 prefs.edit { putString(KEY_LOCALE, chosen.apiValue) }
-                accountViewModel.updateLocale(tokens, chosen.apiValue)
+                accountViewModel.updateLocale(activeTokens, chosen.apiValue)
             }
 
             val chooseTheme: (ThemeMode) -> Unit = { chosen ->
@@ -138,7 +145,17 @@ class MainActivity : ComponentActivity() {
                 prefs.edit { putString(KEY_THEME, chosen.prefValue) }
             }
 
+            val loadedRoutes = (state.routes as? Loadable.Loaded)?.items.orEmpty()
             val favoriteItems = (favorites as? Loadable.Loaded)?.items.orEmpty()
+            LaunchedEffect(favoriteItems, loadedRoutes) {
+                val savedStopIds = favoriteItems
+                    .filter { it.targetType == FavoriteTarget.STOP }
+                    .mapNotNull { it.stopUuid }
+                    .toSet()
+                if (savedStopIds.isNotEmpty()) {
+                    viewModel.resolveStopFavorites(savedStopIds)
+                }
+            }
             val canFavorite = account is Account.SignedIn &&
                 !(account as Account.SignedIn).profile.suspended &&
                 !(account as Account.SignedIn).profile.deletionRequested
@@ -146,10 +163,10 @@ class MainActivity : ComponentActivity() {
                 signedIn = canFavorite,
                 items = favoriteItems,
                 onToggleRoute = { routeUuid ->
-                    accountViewModel.toggleFavorite(tokens, FavoriteTarget.ROUTE, routeUuid)
+                    accountViewModel.toggleFavorite(activeTokens, FavoriteTarget.ROUTE, routeUuid)
                 },
                 onToggleStop = { stopUuid ->
-                    accountViewModel.toggleFavorite(tokens, FavoriteTarget.STOP, stopUuid)
+                    accountViewModel.toggleFavorite(activeTokens, FavoriteTarget.STOP, stopUuid)
                 }
             )
 
@@ -163,31 +180,36 @@ class MainActivity : ComponentActivity() {
                             AccountScreen(
                                 state = account,
                                 actions = accountViewModel,
-                                source = tokens,
+                                source = activeTokens,
                                 locale = locale,
                                 onChooseLocale = chooseLocale,
                                 themeMode = themeMode,
                                 onChooseTheme = chooseTheme,
                                 onDemoSignIn = demoTokens?.let { demo ->
-                                    { accountViewModel.signIn(demo) }
+                                    {
+                                        usingDemoAccount = true
+                                        idTokens = demo
+                                        accountViewModel.signIn(demo)
+                                    }
                                 }
                             )
                         },
                         reporting = Reporting(account.reportAccess(), responses) { id, kind ->
-                            accountViewModel.respond(tokens, id, kind)
+                            accountViewModel.respond(activeTokens, id, kind)
                         },
                         saved = { onOpenAccount ->
                             FavoritesScreen(
                                 account = account,
                                 favorites = favorites,
                                 error = favoriteError,
-                                routes = (state.routes as? Loadable.Loaded)?.items.orEmpty(),
+                                routes = loadedRoutes,
                                 stopNames = state.knownStopNames,
+                                stopRoutes = state.knownStopRoutes,
                                 onOpenRoute = { route -> viewModel.openRoute(route) },
                                 onRemove = { uuid ->
-                                    accountViewModel.removeFavorite(tokens, uuid)
+                                    accountViewModel.removeFavorite(activeTokens, uuid)
                                 },
-                                onRetry = { accountViewModel.loadFavorites(tokens) },
+                                onRetry = { accountViewModel.loadFavorites(activeTokens) },
                                 onOpenAccount = onOpenAccount
                             )
                         },
@@ -198,7 +220,16 @@ class MainActivity : ComponentActivity() {
                                 access = account.reportAccess(),
                                 actions = reportViewModel,
                                 onOpenAccount = onOpenAccount,
-                                onDone = onDone
+                                onDone = onDone,
+                                routes = loadedRoutes,
+                                onChangeRoute = { chosen ->
+                                    viewModel.openRoute(chosen)
+                                    reportViewModel.open(
+                                        route = chosen,
+                                        stops = emptyList(),
+                                        fares = emptyList()
+                                    )
+                                }
                             )
                         },
                         reportOpen = reportState.route != null,

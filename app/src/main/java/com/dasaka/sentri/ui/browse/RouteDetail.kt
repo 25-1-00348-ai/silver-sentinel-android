@@ -133,9 +133,16 @@ fun RouteDetail(
                     contentPadding = PaddingValues(bottom = 24.dp)
                 ) {
                     when (tab) {
-                        0 -> liveSection(state, actions, reporting, onReport)
+                        0 -> liveSection(
+                            state = state,
+                            actions = actions,
+                            now = now,
+                            reporting = reporting,
+                            onReport = onReport,
+                            onOpenTimes = { tab = 1 }
+                        )
                         1 -> departuresSection(route, state, actions, now)
-                        2 -> fareSection(state, actions, onReportFare)
+                        2 -> fareSection(state, actions, reporting, onReportFare)
                         else -> stopsSection(state, actions, favorites)
                     }
                 }
@@ -194,13 +201,15 @@ private fun PollWhileVisible(intervalMillis: Long, refresh: () -> Unit) {
 private fun LazyListScope.liveSection(
     state: BrowseState,
     actions: BrowseActions,
+    now: LocalDateTime,
     reporting: Reporting?,
-    onReport: (() -> Unit)?
+    onReport: (() -> Unit)?,
+    onOpenTimes: () -> Unit
 ) {
     item {
         Heading(stringResource(R.string.live_title))
         Note(stringResource(R.string.live_note))
-        if (onReport != null) {
+        if (onReport != null && reporting?.access != ReportAccess.NONE) {
             Button(
                 onClick = onReport,
                 modifier = Modifier
@@ -211,6 +220,7 @@ private fun LazyListScope.liveSection(
             }
         }
     }
+    val nextScheduled = nextScheduledFallback(state, now)
     when (val live = state.live) {
         Loadable.Loading -> item { LoadingBlock() }
         is Loadable.Failed -> item { FailedBlock(live, actions::loadLive) }
@@ -222,11 +232,46 @@ private fun LazyListScope.liveSection(
                     actions::loadLive
                 )
             }
+            item { ScheduleFallbackCard(nextScheduled, onOpenTimes) }
         } else {
             val stopNames = (state.stops as? Loadable.Loaded)?.items.orEmpty()
                 .associate { it.uuid to it.name }
             items(live.items, key = { "live-${it.uuid}" }) { entry ->
-                LiveCard(entry, entry.stopUuid?.let(stopNames::get), reporting)
+                LiveCard(
+                    entry = entry,
+                    stopName = entry.stopUuid?.let(stopNames::get),
+                    reporting = reporting,
+                    nextScheduled = if (entry.stale) nextScheduled else null,
+                    onOpenTimes = onOpenTimes
+                )
+            }
+        }
+    }
+}
+
+private fun nextScheduledFallback(state: BrowseState, now: LocalDateTime): Departure? {
+    if (state.dayType != defaultDayType(now.dayOfWeek)) return null
+    val departures = (state.departures as? Loadable.Loaded)?.items ?: return null
+    val stops = (state.stops as? Loadable.Loaded)?.items ?: return null
+    return nextDeparture(originDepartures(departures, stops), now.toLocalTime())
+}
+
+@Composable
+private fun ScheduleFallbackCard(nextScheduled: Departure?, onOpenTimes: () -> Unit) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            nextScheduled?.let { dep ->
+                val text = dep.busType?.let {
+                    stringResource(R.string.live_next_scheduled_bus, timeLabel(dep.time), it)
+                } ?: stringResource(R.string.live_next_scheduled, timeLabel(dep.time))
+                Text(text, style = MaterialTheme.typography.titleMedium)
+            }
+            OutlinedButton(onClick = onOpenTimes, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.live_view_schedules))
             }
         }
     }
@@ -234,7 +279,13 @@ private fun LazyListScope.liveSection(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LiveCard(entry: LiveEntry, stopName: String?, reporting: Reporting?) {
+private fun LiveCard(
+    entry: LiveEntry,
+    stopName: String?,
+    reporting: Reporting?,
+    nextScheduled: Departure? = null,
+    onOpenTimes: (() -> Unit)? = null
+) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -265,7 +316,20 @@ private fun LiveCard(entry: LiveEntry, stopName: String?, reporting: Reporting?)
                 }
                 if (entry.stale) Badge(R.string.live_stale, filled = false)
             }
-            if (entry.stale) Text(stringResource(R.string.live_stale_note))
+            if (entry.stale) {
+                Text(stringResource(R.string.live_stale_note))
+                nextScheduled?.let { dep ->
+                    val text = dep.busType?.let {
+                        stringResource(R.string.live_next_scheduled_bus, timeLabel(dep.time), it)
+                    } ?: stringResource(R.string.live_next_scheduled, timeLabel(dep.time))
+                    Text(text, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (onOpenTimes != null) {
+                    OutlinedButton(onClick = onOpenTimes) {
+                        Text(stringResource(R.string.live_view_schedules))
+                    }
+                }
+            }
             val reportUuid = entry.reportUuid
             // A stale entry is not worth confirming, and a card with no report cannot be answered.
             if (reporting != null && reportUuid != null && !entry.stale) {
@@ -347,7 +411,11 @@ private fun Respond(
 
 /** Trying again cannot help with these, so no buttons are shown. */
 private val FINAL_PROBLEMS = setOf(
-    ResponseProblem.OWN_REPORT, ResponseProblem.STALE, ResponseProblem.NOT_FOUND
+    ResponseProblem.OWN_REPORT,
+    ResponseProblem.STALE,
+    ResponseProblem.NOT_FOUND,
+    ResponseProblem.SUSPENDED,
+    ResponseProblem.DELETION_PENDING
 )
 
 @Composable
@@ -357,6 +425,9 @@ private fun problemText(status: ResponseStatus.Problem): String = when (status.p
     ResponseProblem.OPPOSITE -> stringResource(R.string.respond_opposite)
     ResponseProblem.NOT_FOUND -> stringResource(R.string.respond_not_found)
     ResponseProblem.CONSENT -> stringResource(R.string.respond_consent)
+    ResponseProblem.SUSPENDED -> stringResource(R.string.account_suspended)
+    ResponseProblem.DELETION_PENDING -> stringResource(R.string.account_deletion_pending)
+    ResponseProblem.UNAVAILABLE -> stringResource(R.string.report_err_unavailable)
     ResponseProblem.OFFLINE -> stringResource(R.string.error_offline)
     ResponseProblem.OTHER -> status.message ?: stringResource(R.string.error_bad_reply)
 }
@@ -558,6 +629,7 @@ private fun DayChips(selected: DayType, onChoose: (DayType) -> Unit) {
 private fun LazyListScope.fareSection(
     state: BrowseState,
     actions: BrowseActions,
+    reporting: Reporting?,
     onReportFare: ((origin: Stop?, destination: Stop?) -> Unit)?
 ) {
     item { Heading(stringResource(R.string.fare_title)) }
@@ -580,7 +652,12 @@ private fun LazyListScope.fareSection(
         when (val fares = state.fares) {
             Loadable.Loading -> LoadingBlock()
             is Loadable.Failed -> FailedBlock(fares, actions::loadFares)
-            is Loadable.Loaded -> FareResult(state, fares, actions, onReportFare)
+            is Loadable.Loaded -> FareResult(
+                state,
+                fares,
+                actions,
+                if (reporting?.access == ReportAccess.NONE) null else onReportFare
+            )
         }
     }
 }

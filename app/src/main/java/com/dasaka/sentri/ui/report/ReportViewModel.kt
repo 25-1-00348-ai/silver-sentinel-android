@@ -15,6 +15,7 @@ import com.dasaka.sentri.data.ReportLocation
 import com.dasaka.sentri.data.ReportType
 import com.dasaka.sentri.data.Route
 import com.dasaka.sentri.data.Stop
+import com.dasaka.sentri.data.TransitCache
 import com.dasaka.sentri.data.TransitRepository
 import com.dasaka.sentri.ui.account.SessionExpiredException
 import com.dasaka.sentri.ui.browse.Loadable
@@ -50,6 +51,7 @@ enum class ReportProblem {
     CONFLICT,
     SUSPENDED,
     DELETION_PENDING,
+    UNAVAILABLE,
     SESSION_ENDED,
     OTHER
 }
@@ -150,11 +152,13 @@ class ReportViewModel(
     private val transit: TransitRepository,
     private val location: LocationSource,
     private val send: suspend (ReportDraft) -> Unit,
+    private val cache: TransitCache? = null,
     private val nowMillis: () -> Long = System::currentTimeMillis,
     private val mintUuid: () -> String = { UUID.randomUUID().toString() }
 ) : ViewModel(), ReportActions {
     private val mutableState = MutableStateFlow(ReportState())
     val state: StateFlow<ReportState> = mutableState.asStateFlow()
+    private var pendingQueue: SendState.WaitingForSignal? = null
 
     override fun open(
         route: Route,
@@ -164,6 +168,7 @@ class ReportViewModel(
         initialOrigin: Stop?,
         initialDestination: Stop?
     ) {
+        pendingQueue = null
         mutableState.update { current ->
             val loadedTypes = (current.busTypes as? Loadable.Loaded)?.items
             val defaultStop = stops.firstOrNull()
@@ -185,14 +190,17 @@ class ReportViewModel(
         }
         if (mutableState.value.busTypes !is Loadable.Loaded) loadBusTypes()
         if (stops.isEmpty()) loadStopsFor(route.uuid)
+        if (fares.isEmpty()) loadFaresFor(route.uuid)
     }
 
     private fun loadStopsFor(routeUuid: String) {
         viewModelScope.launch {
             val loaded = try {
-                transit.stops(routeUuid).sortedBy { it.rank }
+                transit.stops(routeUuid).sortedBy { it.rank }.also {
+                    cache?.saveStops(routeUuid, it, nowMillis())
+                }
             } catch (_: IOException) {
-                return@launch
+                cache?.stops(routeUuid)?.items ?: return@launch
             }
             mutableState.update { current ->
                 if (current.route?.uuid != routeUuid || current.stops.isNotEmpty()) return@update current
@@ -207,7 +215,25 @@ class ReportViewModel(
         }
     }
 
+    private fun loadFaresFor(routeUuid: String) {
+        viewModelScope.launch {
+            val loaded = try {
+                transit.fares(routeUuid).also {
+                    cache?.saveFares(routeUuid, it, nowMillis())
+                }
+            } catch (_: IOException) {
+                cache?.fares(routeUuid)?.items ?: return@launch
+            }
+            mutableState.update { current ->
+                if (current.route?.uuid != routeUuid || current.fares.isNotEmpty()) return@update current
+                val next = current.copy(fares = loaded)
+                next.copy(farePesos = next.farePesos ?: next.suggestedFare())
+            }
+        }
+    }
+
     override fun close() {
+        pendingQueue = null
         mutableState.update { it.copy(route = null, sendState = SendState.Ready) }
     }
 
@@ -233,6 +259,7 @@ class ReportViewModel(
     }
 
     override fun chooseBusType(busType: BusType) {
+        pendingQueue = null
         mutableState.update { current ->
             val next = current.copy(busType = busType, sendState = clearFailure(current.sendState))
             next.copy(farePesos = next.suggestedFare() ?: next.farePesos)
@@ -240,6 +267,7 @@ class ReportViewModel(
     }
 
     override fun chooseType(type: ReportType) {
+        pendingQueue = null
         mutableState.update { current ->
             val next = current.copy(type = type, sendState = clearFailure(current.sendState))
             next.copy(farePesos = next.farePesos ?: next.suggestedFare())
@@ -247,24 +275,28 @@ class ReportViewModel(
     }
 
     override fun chooseStop(stop: Stop) {
+        pendingQueue = null
         mutableState.update {
             it.copy(stop = stop, sendState = clearFailure(it.sendState))
         }
     }
 
     override fun chooseArrival(value: LiveValue) {
+        pendingQueue = null
         mutableState.update {
             it.copy(arrivalValue = value, sendState = clearFailure(it.sendState))
         }
     }
 
     override fun chooseOccupancy(value: LiveValue) {
+        pendingQueue = null
         mutableState.update {
             it.copy(occupancyValue = value, sendState = clearFailure(it.sendState))
         }
     }
 
     override fun chooseFareOrigin(stop: Stop) {
+        pendingQueue = null
         mutableState.update { current ->
             val next = current.copy(fareOrigin = stop, sendState = clearFailure(current.sendState))
             next.copy(farePesos = next.suggestedFare() ?: next.farePesos)
@@ -272,6 +304,7 @@ class ReportViewModel(
     }
 
     override fun chooseFareDestination(stop: Stop) {
+        pendingQueue = null
         mutableState.update { current ->
             val next = current.copy(
                 fareDestination = stop,
@@ -282,6 +315,7 @@ class ReportViewModel(
     }
 
     override fun chooseFareClass(fareClass: FareClass) {
+        pendingQueue = null
         mutableState.update { current ->
             val next = current.copy(
                 fareClass = fareClass,
@@ -292,6 +326,7 @@ class ReportViewModel(
     }
 
     override fun chooseFarePesos(pesos: Int) {
+        pendingQueue = null
         mutableState.update {
             it.copy(
                 farePesos = pesos.coerceAtLeast(1),
@@ -301,6 +336,7 @@ class ReportViewModel(
     }
 
     override fun adjustFarePesos(delta: Int) {
+        pendingQueue = null
         mutableState.update { current ->
             val base = current.farePesos ?: current.farePresets().first()
             current.copy(
@@ -312,62 +348,41 @@ class ReportViewModel(
 
     override fun submit(useLocation: Boolean) {
         val current = mutableState.value
-        if (!current.canSubmit) return
         if (current.sendState == SendState.CheckingLocation ||
             current.sendState == SendState.Sending
         ) {
             return
         }
+        // Stop-list fallback is never allowed to bypass a TOO_FAR (> 300 m) rejection.
+        if (!useLocation &&
+            current.sendState is SendState.Failed &&
+            current.sendState.problem == ReportProblem.TOO_FAR
+        ) {
+            return
+        }
+        if (pendingQueue != null) {
+            deliverPendingQueue(useLocation)
+            return
+        }
+        if (!current.canSubmit) return
         viewModelScope.launch {
-            val fix: ReportLocation? = if (useLocation) {
-                mutableState.update { it.copy(sendState = SendState.CheckingLocation) }
-                when (val result = location.current()) {
-                    LocationResult.NoPermission -> {
-                        mutableState.update {
-                            it.copy(sendState = SendState.Failed(ReportProblem.NO_PERMISSION))
-                        }
-                        return@launch
-                    }
-                    LocationResult.Unavailable -> {
-                        mutableState.update {
-                            it.copy(sendState = SendState.Failed(ReportProblem.LOCATION_INACCURATE))
-                        }
-                        return@launch
-                    }
-                    is LocationResult.Fix -> {
-                        if (result.location.accuracyM > MAX_LOCATION_ACCURACY_METERS) {
-                            mutableState.update {
-                                it.copy(
-                                    sendState = SendState.Failed(ReportProblem.LOCATION_INACCURATE)
-                                )
-                            }
-                            return@launch
-                        }
-                        result.location
-                    }
-                }
-            } else {
-                null
-            }
-            val draft = buildDraft(mutableState.value, fix) ?: return@launch
+            val fix = resolveLocation(useLocation) ?: return@launch
+            val draft = buildDraft(mutableState.value, fix.location) ?: return@launch
             deliver(draft, queuedAtMillis = nowMillis())
         }
     }
 
     override fun retryQueued() {
-        val waiting = mutableState.value.sendState as? SendState.WaitingForSignal ?: return
-        val elapsedSeconds = ((nowMillis() - waiting.queuedAtMillis) / 1_000L).coerceAtLeast(0L)
-        if (elapsedSeconds > MAX_QUEUE_SECONDS) {
-            mutableState.update { it.copy(sendState = SendState.Discarded) }
-            return
-        }
-        viewModelScope.launch {
-            val retried = waiting.draft.copy(queuedSeconds = elapsedSeconds.toInt())
-            deliver(retried, queuedAtMillis = waiting.queuedAtMillis)
-        }
+        val waiting = pendingQueue
+            ?: (mutableState.value.sendState as? SendState.WaitingForSignal)
+            ?: return
+        pendingQueue = waiting
+        // Business logic: proximity check runs when a queued offline report is sent.
+        deliverPendingQueue(useLocation = true)
     }
 
     override fun resetForAnother() {
+        pendingQueue = null
         mutableState.update {
             it.copy(
                 arrivalValue = null,
@@ -377,29 +392,95 @@ class ReportViewModel(
         }
     }
 
+    private fun deliverPendingQueue(useLocation: Boolean) {
+        val waiting = pendingQueue ?: return
+        val current = mutableState.value
+        if (current.sendState == SendState.CheckingLocation ||
+            current.sendState == SendState.Sending
+        ) {
+            return
+        }
+        val elapsedSeconds = ((nowMillis() - waiting.queuedAtMillis) / 1_000L).coerceAtLeast(0L)
+        if (elapsedSeconds > MAX_QUEUE_SECONDS) {
+            pendingQueue = null
+            mutableState.update { it.copy(sendState = SendState.Discarded) }
+            return
+        }
+        viewModelScope.launch {
+            val fix = resolveLocation(useLocation) ?: return@launch
+            val latestElapsed = ((nowMillis() - waiting.queuedAtMillis) / 1_000L).coerceAtLeast(0L)
+            if (latestElapsed > MAX_QUEUE_SECONDS) {
+                pendingQueue = null
+                mutableState.update { it.copy(sendState = SendState.Discarded) }
+                return@launch
+            }
+            val retried = waiting.draft.copy(
+                location = fix.location,
+                queuedSeconds = latestElapsed.toInt()
+            )
+            deliver(retried, queuedAtMillis = waiting.queuedAtMillis)
+        }
+    }
+
+    private data class ResolvedLocation(val location: ReportLocation?)
+
+    private suspend fun resolveLocation(useLocation: Boolean): ResolvedLocation? {
+        if (!useLocation) return ResolvedLocation(null)
+        mutableState.update { it.copy(sendState = SendState.CheckingLocation) }
+        return when (val result = location.current()) {
+            LocationResult.NoPermission -> {
+                mutableState.update {
+                    it.copy(sendState = SendState.Failed(ReportProblem.NO_PERMISSION))
+                }
+                null
+            }
+            LocationResult.Unavailable -> {
+                mutableState.update {
+                    it.copy(sendState = SendState.Failed(ReportProblem.LOCATION_INACCURATE))
+                }
+                null
+            }
+            is LocationResult.Fix -> {
+                if (result.location.accuracyM > MAX_LOCATION_ACCURACY_METERS) {
+                    mutableState.update {
+                        it.copy(sendState = SendState.Failed(ReportProblem.LOCATION_INACCURATE))
+                    }
+                    null
+                } else {
+                    ResolvedLocation(result.location)
+                }
+            }
+        }
+    }
+
     private suspend fun deliver(draft: ReportDraft, queuedAtMillis: Long) {
         mutableState.update { it.copy(sendState = SendState.Sending) }
         try {
             send(draft)
+            pendingQueue = null
             mutableState.update {
                 it.copy(sendState = SendState.Sent(locationVerified = draft.location != null))
             }
         } catch (e: SessionExpiredException) {
+            pendingQueue = null
             mutableState.update {
                 it.copy(sendState = SendState.Failed(ReportProblem.SESSION_ENDED))
             }
         } catch (e: ApiException) {
+            pendingQueue = null
             mutableState.update { it.copy(sendState = SendState.Failed(problemOf(e.opCode), e.message)) }
         } catch (e: BadReplyException) {
+            pendingQueue = null
             mutableState.update { it.copy(sendState = SendState.Failed(ReportProblem.OTHER)) }
         } catch (e: IOException) {
             val elapsed = ((nowMillis() - queuedAtMillis) / 1_000L).coerceAtLeast(0L)
             if (elapsed > MAX_QUEUE_SECONDS) {
+                pendingQueue = null
                 mutableState.update { it.copy(sendState = SendState.Discarded) }
             } else {
-                mutableState.update {
-                    it.copy(sendState = SendState.WaitingForSignal(draft, queuedAtMillis))
-                }
+                val waiting = SendState.WaitingForSignal(draft, queuedAtMillis)
+                pendingQueue = waiting
+                mutableState.update { it.copy(sendState = waiting) }
             }
         }
     }
@@ -479,6 +560,7 @@ class ReportViewModel(
         "CONFLICT" -> ReportProblem.CONFLICT
         "SUSPENDED" -> ReportProblem.SUSPENDED
         "DELETION_PENDING" -> ReportProblem.DELETION_PENDING
+        "UNAVAILABLE" -> ReportProblem.UNAVAILABLE
         else -> ReportProblem.OTHER
     }
 }

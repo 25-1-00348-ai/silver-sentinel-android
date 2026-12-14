@@ -1,6 +1,5 @@
 <resources>
     <string name="app_name">Sentri</string>
-    <string name="routes_title">Mga Ruta</string>
     <string name="route_direction">%1$s patungong %2$s</string>
     <string name="back">Bumalik</string>
     <string name="retry">Subukan muli</string>
@@ -38,6 +37,9 @@
     <string name="nav_about">Tungkol</string>
     <string name="nav_account">Account</string>
     <string name="offline_banner">Offline — huling update %1$s</string>
+    <string name="live_next_scheduled">Susunod na nakalistang pag-alis: %1$s</string>
+    <string name="live_next_scheduled_bus">Susunod na nakalistang pag-alis: %1$s (%2$s)</string>
+    <string name="live_view_schedules">Tingnan ang iskedyul</string>
     <string name="respond_still_true_prompt">Totoo pa ba ito?</string>
     <string name="respond_still_true">Totoo pa</string>
     <string name="respond_wrong">Mali</string>
@@ -84,6 +86,12 @@
     <string name="sign_in_no_account">Walang nahanap na Google account sa teleponong ito. Magdagdag muna sa settings ng telepono at subukan muli.</string>
     <string name="sign_in_google_failed">Hindi natapos ang pag-sign in sa Google. Subukan muli.</string>
     <string name="sign_in_session_ended">Natapos ang iyong sign-in. Mag-sign in muli.</string>
+    <string name="sign_in_err_conflict">Naka-link na ang email na ito sa ibang Google account.</string>
+    <string name="legal_title">Privacy at legal</string>
+    <string name="legal_privacy">Patakaran sa Privacy</string>
+    <string name="legal_terms">Mga Tuntunin ng Paggamit</string>
+    <string name="legal_cookies">Abiso sa Cookie</string>
+    <string name="legal_data_deletion">Impormasyon sa Pagbura ng Datos</string>
     <string name="language_title">Wika (Mga label ng UI)</string>
     <string name="language_note">Pinapalitan ang mga label ng app sa English, Filipino at Bisaya.</string>
     <string name="language_en">English</string>
@@ -130,12 +138,14 @@
     <string name="saved_stops_heading">Mga Hintuan</string>
     <string name="saved_unknown_route">Naka-save na ruta</string>
     <string name="saved_unknown_stop">Naka-save na hintuan</string>
+    <string name="saved_err_conflict">Naka-save na ang rutang ito o hintuan sa mga paborito mo.</string>
     <string name="saved_add_for">I-save ang %1$s</string>
     <string name="saved_remove_for">Alisin ang %1$s sa naka-save</string>
     <string name="report_title">Magpadala ng ulat</string>
     <string name="report_action_new">Mag-ulat ng update</string>
     <string name="report_action_fare">Mag-ulat ng pamasahe</string>
     <string name="report_route_label">Ruta</string>
+    <string name="report_change_route">Palitan</string>
     <string name="report_bus_type_label">Uri ng bus (kailangan)</string>
     <string name="report_no_bus_types">Wala pang available na uri ng bus.</string>
     <string name="report_type_label">Uri ng ulat</string>
@@ -154,7 +164,7 @@
     <string name="report_fare_selected">Napiling pamasahe: ₱%1$d.00</string>
     <string name="report_fare_pick_amount">Piliin ang halaga ng pamasahe sa ibaba.</string>
     <string name="report_peso_chip">₱%1$d</string>
-    <string name="report_location_note">Sinusuri ang lokasyon nang isang beses lamang kapag nagpadala ng ulat at hindi ito itinatago. Maaari ka ring magpadala gamit ang listahan ng hintuan.</string>
+    <string name="report_location_note">Sinusuri ang lokasyon nang isang beses lamang kapag nagpadala ng ulat at hindi ito itinatago. Kung patay o mahina ang GPS, maaari kang magpadala gamit ang listahan ng hintuan.</string>
     <string name="report_send">Ipadala ang ulat</string>
     <string name="report_submit_stop_list">Ipadala gamit ang listahan ng hintuan</string>
     <string name="report_gate_sign_in">Mag-sign in sa tab na Account upang makapagpadala ng ulat.</string>
@@ -168,10 +178,10 @@
     <string name="report_back_to_route">Bumalik sa ruta</string>
     <string name="report_send_another">Magpadala pa</string>
     <string name="report_waiting_signal">Naghihintay ng signal</string>
-    <string name="report_waiting_signal_note">Nakapila ang iyong ulat nang hanggang 5 minuto. Pindutin ang Subukan muli kapag may koneksyon na.</string>
+    <string name="report_waiting_signal_note">Nakapila ang iyong ulat nang hanggang 5 minuto. Pindutin ang Subukan muli kapag may koneksyon na upang suriin ang lokasyon at ipadala.</string>
     <string name="report_discarded">Nag-expire ang nakapilang ulat pagkatapos ng 5 minuto. Magpadala na lang ng bagong ulat.</string>
     <string name="report_retry_location">Subukan muli ang lokasyon</string>
-    <string name="report_err_too_far">Higit 300 m ka mula sa rutang ito. Subukan ulit nang mas malapit o ipadala gamit ang listahan ng hintuan.</string>
+    <string name="report_err_too_far">Higit 300 m ka mula sa rutang ito. Lumapit para subukan muli, o kanselahin.</string>
     <string name="report_err_location_inaccurate">Mahina ang GPS signal. Subukan muli ang lokasyon o ipadala gamit ang listahan ng hintuan.</string>
     <string name="report_err_no_permission">Hindi pinayagan ang lokasyon. Subukan muli o ipadala gamit ang listahan ng hintuan.</string>
     <string name="report_err_rate_limited">Nakapagpadala ka na ng ganitong ulat para sa rutang ito sa nakaraang 5 minuto.</string>
@@ -179,6 +189,7 @@
     <string name="report_err_stale">Masyado nang luma ang ulat na ito. Magpadala na lang ng bagong ulat.</string>
     <string name="report_err_consent">Tanggapin ang bagong abiso sa privacy sa tab na Account upang magpatuloy.</string>
     <string name="report_err_conflict">Naitala na ang ulat na ito. I-refresh ang ruta upang makita ang pinakabagong estado.</string>
+    <string name="report_err_unavailable">Pansamantalang hindi magamit ang serbisyo. Subukan muli mamaya.</string>
     <string name="about_what_title">Ano ang ginagawa ng Sentri</string>
     <string name="about_what">Ipinapakita ng Sentri ang mga ruta ng bus, hintuan, oras ng pag-alis at pamasahe para sa koridor ng Ormoc at Baybay sa parehong direksyon.</string>
     <string name="about_data_title">Tungkol sa impormasyon</string>
