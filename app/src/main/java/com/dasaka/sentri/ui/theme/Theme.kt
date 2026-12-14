@@ -67,6 +67,25 @@ private val SentriShapes = Shapes(
     medium = RoundedCornerShape(12.dp)
 )
 
+/** Theme choice stored locally. Defaults to the phone's system setting. */
+enum class ThemeMode(val prefValue: String) {
+    SYSTEM("system"),
+    LIGHT("light"),
+    DARK("dark");
+
+    companion object {
+        fun fromPref(value: String?): ThemeMode =
+            entries.find { it.prefValue.equals(value, ignoreCase = true) } ?: SYSTEM
+    }
+}
+
+@Composable
+fun ThemeMode.isDark(): Boolean = when (this) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}
+
 @Composable
 fun SentriTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
