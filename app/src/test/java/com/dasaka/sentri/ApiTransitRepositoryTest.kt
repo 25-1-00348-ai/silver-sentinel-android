@@ -173,4 +173,22 @@ class ApiTransitRepositoryTest {
             runBlocking { repository { "<html>" }.routes() }
         }
     }
+
+    @Test
+    fun cachesBusTypesAcrossLivePolls() = runBlocking {
+        var busTypeCalls = 0
+        val repo = repository { url ->
+            if ("bus-types" in url) {
+                busTypeCalls++
+                busTypes
+            } else {
+                page(live("n1", "arrival", "arrived_now", stale = false, age = 10), "null")
+            }
+        }
+
+        repo.live("r1")
+        repo.live("r1")
+
+        assertEquals(1, busTypeCalls)
+    }
 }

@@ -54,6 +54,8 @@ data class BrowseState(
     val offlineUpdatedAtMillis: Long? = null,
     /** Stop names seen across opened routes, used to label saved stop favorites. */
     val knownStopNames: Map<String, String> = emptyMap(),
+    /** Parent route for each known stop uuid, so tapping a saved stop opens its route. */
+    val knownStopRoutes: Map<String, Route> = emptyMap(),
     /** True while a manual pull-to-refresh of routes is in flight. */
     val refreshingRoutes: Boolean = false,
     /** True while a manual pull-to-refresh of live entries is in flight. */
@@ -82,6 +84,9 @@ interface BrowseActions {
 
     /** Pull-to-refresh on the Live tab, showing the refresh indicator while loading. */
     fun pullRefreshLive() { refreshLive() }
+
+    /** Ensures saved stop favorites have names and parent routes even before opening each route. */
+    fun resolveStopFavorites(stopUuids: Set<String>) {}
     fun chooseBoarding(stop: Stop)
     fun chooseAlighting(stop: Stop)
 }
@@ -129,10 +134,17 @@ class BrowseViewModel(
         mutableState.update { it.copy(routes = Loadable.Loading) }
         routesJob = viewModelScope.launch {
             val (routes, cachedAt) = fetchRoutes(searched)
+            val (cachedNames, cachedRoutes) = if (routes is Loadable.Loaded) {
+                cachedStopCatalog(routes.items)
+            } else {
+                emptyMap<String, String>() to emptyMap<String, Route>()
+            }
             mutableState.update {
                 it.copy(
                     routes = routes,
-                    offlineUpdatedAtMillis = if (routes is Loadable.Loaded) cachedAt else it.offlineUpdatedAtMillis
+                    offlineUpdatedAtMillis = if (routes is Loadable.Loaded) cachedAt else it.offlineUpdatedAtMillis,
+                    knownStopNames = cachedNames + it.knownStopNames,
+                    knownStopRoutes = cachedRoutes + it.knownStopRoutes
                 )
             }
         }
@@ -219,10 +231,57 @@ class BrowseViewModel(
                     boarding = stops.items.find { it.uuid == state.boarding?.uuid },
                     alighting = stops.items.find { it.uuid == state.alighting?.uuid },
                     offlineUpdatedAtMillis = cachedAt,
-                    knownStopNames = state.knownStopNames + stops.items.associate { it.uuid to it.name }
+                    knownStopNames = state.knownStopNames + stops.items.associate { it.uuid to it.name },
+                    knownStopRoutes = state.knownStopRoutes + stops.items.associate { it.uuid to route }
                 )
             }
         }
+    }
+
+    override fun resolveStopFavorites(stopUuids: Set<String>) {
+        if (stopUuids.isEmpty()) return
+        val routes = (mutableState.value.routes as? Loadable.Loaded)?.items.orEmpty()
+        if (routes.isEmpty()) return
+        val missing = stopUuids - mutableState.value.knownStopNames.keys
+        if (missing.isEmpty()) return
+        viewModelScope.launch {
+            val foundNames = mutableMapOf<String, String>()
+            val foundRoutes = mutableMapOf<String, Route>()
+            for (route in routes) {
+                if (missing.all { it in foundNames }) break
+                val stops = cache?.stops(route.uuid)?.items ?: try {
+                    repository.stops(route.uuid).sortedBy { it.rank }.also {
+                        cache?.saveStops(route.uuid, it, nowMillis())
+                    }
+                } catch (_: Exception) {
+                    continue
+                }
+                stops.forEach { stop ->
+                    foundNames[stop.uuid] = stop.name
+                    foundRoutes.putIfAbsent(stop.uuid, route)
+                }
+            }
+            if (foundNames.isNotEmpty()) {
+                mutableState.update { state ->
+                    state.copy(
+                        knownStopNames = state.knownStopNames + foundNames,
+                        knownStopRoutes = state.knownStopRoutes + foundRoutes
+                    )
+                }
+            }
+        }
+    }
+
+    private fun cachedStopCatalog(routes: List<Route>): Pair<Map<String, String>, Map<String, Route>> {
+        val names = mutableMapOf<String, String>()
+        val stopRoutes = mutableMapOf<String, Route>()
+        routes.forEach { route ->
+            cache?.stops(route.uuid)?.items?.forEach { stop ->
+                names[stop.uuid] = stop.name
+                stopRoutes.putIfAbsent(stop.uuid, route)
+            }
+        }
+        return names to stopRoutes
     }
 
     override fun chooseDayType(dayType: DayType) {

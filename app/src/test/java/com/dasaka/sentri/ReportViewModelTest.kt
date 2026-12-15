@@ -10,6 +10,7 @@ import com.dasaka.sentri.data.LiveEntry
 import com.dasaka.sentri.data.LiveValue
 import com.dasaka.sentri.data.LocationResult
 import com.dasaka.sentri.data.LocationSource
+import com.dasaka.sentri.data.MemoryTransitCache
 import com.dasaka.sentri.data.ReportDraft
 import com.dasaka.sentri.data.ReportLocation
 import com.dasaka.sentri.data.ReportType
@@ -61,8 +62,12 @@ class ReportViewModelTest {
 
     private var locationResult: LocationResult =
         LocationResult.Fix(ReportLocation(11.005, 124.607, 15.0))
+    private var locationCalls = 0
     private val location = object : LocationSource {
-        override suspend fun current() = locationResult
+        override suspend fun current(): LocationResult {
+            locationCalls++
+            return locationResult
+        }
     }
 
     private var clockMillis = 1_000_000L
@@ -183,24 +188,75 @@ class ReportViewModelTest {
     }
 
     @Test
-    fun offlineReportQueuesAndRetriesWithSameUuidAndQueuedSeconds() {
+    fun offlineReportQueuesAndRetriesWithLocationCheckSameUuidAndQueuedSeconds() {
         sendAction = { throw IOException("offline") }
         val vm = viewModel()
         vm.open(route, stops, fares)
         vm.chooseArrival(LiveValue.ARRIVED_NOW)
 
-        vm.submit(useLocation = false)
+        vm.submit(useLocation = true)
 
         val waiting = vm.state.value.sendState as SendState.WaitingForSignal
         assertEquals("uuid-1", waiting.draft.uuid)
+        assertEquals(1, locationCalls)
 
+        val freshFix = ReportLocation(11.012, 124.614, 10.0)
+        locationResult = LocationResult.Fix(freshFix)
         clockMillis += 120_000L
         sendAction = { sent += it }
         vm.retryQueued()
 
-        assertEquals(SendState.Sent(locationVerified = false), vm.state.value.sendState)
+        assertEquals(2, locationCalls)
+        assertEquals(SendState.Sent(locationVerified = true), vm.state.value.sendState)
         assertEquals("uuid-1", sent.single().uuid)
         assertEquals(120, sent.single().queuedSeconds)
+        assertEquals(freshFix, sent.single().location)
+    }
+
+    @Test
+    fun queuedReportRetryWithWeakGpsAllowsStopListFallbackWithSameUuid() {
+        sendAction = { throw IOException("offline") }
+        val vm = viewModel()
+        vm.open(route, stops, fares)
+        vm.chooseArrival(LiveValue.ARRIVED_NOW)
+
+        vm.submit(useLocation = true)
+        assertTrue(vm.state.value.sendState is SendState.WaitingForSignal)
+
+        clockMillis += 90_000L
+        locationResult = LocationResult.Unavailable
+        sendAction = { sent += it }
+        vm.retryQueued()
+
+        assertEquals(
+            SendState.Failed(ReportProblem.LOCATION_INACCURATE),
+            vm.state.value.sendState
+        )
+        assertTrue(sent.isEmpty())
+
+        vm.submit(useLocation = false)
+
+        assertEquals(SendState.Sent(locationVerified = false), vm.state.value.sendState)
+        assertEquals("uuid-1", sent.single().uuid)
+        assertEquals(90, sent.single().queuedSeconds)
+        assertNull(sent.single().location)
+    }
+
+    @Test
+    fun tooFarBlocksStopListFallback() {
+        sendAction = { throw ApiException("TOO_FAR", "Too far") }
+        val vm = viewModel()
+        vm.open(route, stops, fares)
+        vm.chooseArrival(LiveValue.ARRIVED_NOW)
+
+        vm.submit(useLocation = true)
+        assertEquals(SendState.Failed(ReportProblem.TOO_FAR, "Too far"), vm.state.value.sendState)
+
+        sendAction = { sent += it }
+        vm.submit(useLocation = false)
+
+        assertTrue(sent.isEmpty())
+        assertEquals(SendState.Failed(ReportProblem.TOO_FAR, "Too far"), vm.state.value.sendState)
     }
 
     @Test
@@ -229,7 +285,8 @@ class ReportViewModelTest {
             "CONSENT_REQUIRED" to ReportProblem.CONSENT_REQUIRED,
             "CONFLICT" to ReportProblem.CONFLICT,
             "SUSPENDED" to ReportProblem.SUSPENDED,
-            "DELETION_PENDING" to ReportProblem.DELETION_PENDING
+            "DELETION_PENDING" to ReportProblem.DELETION_PENDING,
+            "UNAVAILABLE" to ReportProblem.UNAVAILABLE
         )
         cases.forEach { (opCode, expected) ->
             sendAction = { throw ApiException(opCode, "msg") }
@@ -246,5 +303,37 @@ class ReportViewModelTest {
         vm.chooseArrival(LiveValue.ARRIVED_NOW)
         vm.submit(useLocation = false)
         assertEquals(SendState.Failed(ReportProblem.SESSION_ENDED), vm.state.value.sendState)
+    }
+
+    @Test
+    fun switchingRouteOfflineFallsBackToCachedStopsAndFares() {
+        val cache = MemoryTransitCache()
+        cache.saveStops("r-bo", stops, 1_000L)
+        cache.saveFares("r-bo", fares, 1_000L)
+        val offlineTransit = object : TransitRepository {
+            override suspend fun routes(query: String) = throw IOException("offline")
+            override suspend fun stops(routeUuid: String) = throw IOException("offline")
+            override suspend fun departures(routeUuid: String, dayType: DayType) =
+                throw IOException("offline")
+            override suspend fun fares(routeUuid: String) = throw IOException("offline")
+            override suspend fun live(routeUuid: String) = throw IOException("offline")
+            override suspend fun busTypes() = busTypes
+        }
+        val vm = ReportViewModel(
+            transit = offlineTransit,
+            location = location,
+            send = { sent += it },
+            cache = cache
+        )
+
+        vm.open(
+            route = Route("r-bo", "BO", "Baybay to Ormoc", "Baybay", "Ormoc"),
+            stops = emptyList(),
+            fares = emptyList()
+        )
+
+        assertEquals(stops, vm.state.value.stops)
+        assertEquals(fares, vm.state.value.fares)
+        assertEquals(35, vm.state.value.farePesos)
     }
 }

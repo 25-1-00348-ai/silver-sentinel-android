@@ -1,6 +1,5 @@
 <resources>
     <string name="app_name">Sentri</string>
-    <string name="routes_title">Mga Ruta</string>
     <string name="route_direction">%1$s padulong %2$s</string>
     <string name="back">Balik</string>
     <string name="retry">Sulayi pag-usab</string>
@@ -38,6 +37,9 @@
     <string name="nav_about">Mahitungod</string>
     <string name="nav_account">Account</string>
     <string name="offline_banner">Offline — kataposang update %1$s</string>
+    <string name="live_next_scheduled">Sunod nga nakalistang pagbiya: %1$s</string>
+    <string name="live_next_scheduled_bus">Sunod nga nakalistang pagbiya: %1$s (%2$s)</string>
+    <string name="live_view_schedules">Tan-awa ang eskedyul</string>
     <string name="respond_still_true_prompt">Tinuod pa ba ni?</string>
     <string name="respond_still_true">Tinuod pa</string>
     <string name="respond_wrong">Sayop</string>
@@ -84,6 +86,12 @@
     <string name="sign_in_no_account">Walay nakit-an nga Google account sa kini nga telepono. Pagdugang una sa settings sa telepono unya sulayi pag-usab.</string>
     <string name="sign_in_google_failed">Wala nahuman ang Google sign-in. Sulayi pag-usab.</string>
     <string name="sign_in_session_ended">Nahuman ang imong sign-in. Palihug pag-sign in pag-usab.</string>
+    <string name="sign_in_err_conflict">Kini nga email naka-link na sa laing Google account.</string>
+    <string name="legal_title">Privacy ug legal</string>
+    <string name="legal_privacy">Polisa sa Privacy</string>
+    <string name="legal_terms">Mga Termino sa Paggamit</string>
+    <string name="legal_cookies">Pahibalo sa Cookie</string>
+    <string name="legal_data_deletion">Impormasyon sa Pagpapas sa Datos</string>
     <string name="language_title">Pinulongan (Mga label sa UI)</string>
     <string name="language_note">Mousab sa mga label sa app tali sa English, Filipino ug Bisaya.</string>
     <string name="language_en">English</string>
@@ -130,12 +138,14 @@
     <string name="saved_stops_heading">Mga Hunonganan</string>
     <string name="saved_unknown_route">Gi-save nga ruta</string>
     <string name="saved_unknown_stop">Gi-save nga hunonganan</string>
+    <string name="saved_err_conflict">Gi-save na kini nga ruta o hunonganan sa imong mga paborito.</string>
     <string name="saved_add_for">I-save ang %1$s</string>
     <string name="saved_remove_for">Tangtanga ang %1$s sa gi-save</string>
     <string name="report_title">Ipadala ang report</string>
     <string name="report_action_new">I-report ang update</string>
     <string name="report_action_fare">I-report ang plete</string>
     <string name="report_route_label">Ruta</string>
+    <string name="report_change_route">Ilisi</string>
     <string name="report_bus_type_label">Klase sa bus (kinahanglan)</string>
     <string name="report_no_bus_types">Wala pay klase sa bus karon.</string>
     <string name="report_type_label">Klase sa report</string>
@@ -154,7 +164,7 @@
     <string name="report_fare_selected">Napiling plete: ₱%1$d.00</string>
     <string name="report_fare_pick_amount">Pilia ang kantidad sa plete sa ubos.</string>
     <string name="report_peso_chip">₱%1$d</string>
-    <string name="report_location_note">Susihon kausa ang lokasyon inig padala sa report ug dili kini tipigan. Makapadala usab ka gamit ang lista sa hunonganan.</string>
+    <string name="report_location_note">Susihon kausa ang lokasyon inig padala sa report ug dili kini tipigan. Kung walay o hinay ang GPS, makapadala ka gamit ang lista sa hunonganan.</string>
     <string name="report_send">Ipadala ang report</string>
     <string name="report_submit_stop_list">Ipadala gamit ang lista sa hunonganan</string>
     <string name="report_gate_sign_in">Pag-sign in sa tab nga Account aron makapadala og report.</string>
@@ -168,10 +178,10 @@
     <string name="report_back_to_route">Balik sa ruta</string>
     <string name="report_send_another">Pagpadala og lain</string>
     <string name="report_waiting_signal">Naghulat og signal</string>
-    <string name="report_waiting_signal_note">Gipaabot ang imong report hangtod 5 ka minuto. Pindota ang Sulayi pag-usab kung naa nay koneksyon.</string>
+    <string name="report_waiting_signal_note">Gipaabot ang imong report hangtod 5 ka minuto. Pindota ang Sulayi pag-usab kung naa nay koneksyon aron susihon ang lokasyon ug ipadala.</string>
     <string name="report_discarded">Na-expire ang gipaabot nga report human sa 5 ka minuto. Pagpadala na lang og bag-ong report.</string>
     <string name="report_retry_location">Sulayi pag-usab ang lokasyon</string>
-    <string name="report_err_too_far">Labaw ka sa 300 m gikan sa ruta. Sulayi pag-usab sa mas duol o ipadala gamit ang lista sa hunonganan.</string>
+    <string name="report_err_too_far">Labaw ka sa 300 m gikan sa ruta. Duol aron mosulay pag-usab, o kanselahon.</string>
     <string name="report_err_location_inaccurate">Hinay ang GPS signal. Sulayi pag-usab ang lokasyon o ipadala gamit ang lista sa hunonganan.</string>
     <string name="report_err_no_permission">Wala gihatag ang permiso sa lokasyon. Sulayi pag-usab o ipadala gamit ang lista sa hunonganan.</string>
     <string name="report_err_rate_limited">Nakapadala na ka ani nga klase sa report para ani nga ruta sa miaging 5 ka minuto.</string>
@@ -179,6 +189,7 @@
     <string name="report_err_stale">Karaan na kaayo ni nga report. Pagpadala na lang og bag-ong report.</string>
     <string name="report_err_consent">Dawata ang bag-ong pahibalo sa privacy sa tab nga Account aron makapadayon.</string>
     <string name="report_err_conflict">Narekord na kining report. I-refresh ang ruta aron makita ang pinakabag-ong kahimtang.</string>
+    <string name="report_err_unavailable">Temporaryong dili magamit ang serbisyo. Sulayi pag-usab taud-taod.</string>
     <string name="about_what_title">Unsa ang gibuhat sa Sentri</string>
     <string name="about_what">Gipakita sa Sentri ang mga ruta sa bus, hunonganan, oras sa pagbiya ug plete para sa Ormoc–Baybay sa duha ka direksyon.</string>
     <string name="about_data_title">Mahitungod sa impormasyon</string>

@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.dasaka.sentri.R
+import com.dasaka.sentri.ui.account.ReportAccess
 import com.dasaka.sentri.ui.account.Reporting
 import com.dasaka.sentri.ui.favorites.FavoriteActions
 import com.dasaka.sentri.data.Route
@@ -161,7 +162,7 @@ fun BrowseScreen(
                                 )
                             }
                         }
-                        if (onOpenReport != null) {
+                        if (onOpenReport != null && reporting?.access != ReportAccess.NONE) {
                             IconButton(onClick = onOpenReport) {
                                 Icon(
                                     painterResource(R.drawable.ic_add),

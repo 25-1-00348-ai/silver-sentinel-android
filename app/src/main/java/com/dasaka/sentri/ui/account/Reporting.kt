@@ -11,7 +11,18 @@ enum class ReportAccess {
     ALLOWED
 }
 
-enum class ResponseProblem { OWN_REPORT, STALE, OPPOSITE, NOT_FOUND, CONSENT, OFFLINE, OTHER }
+enum class ResponseProblem {
+    OWN_REPORT,
+    STALE,
+    OPPOSITE,
+    NOT_FOUND,
+    CONSENT,
+    SUSPENDED,
+    DELETION_PENDING,
+    UNAVAILABLE,
+    OFFLINE,
+    OTHER
+}
 
 sealed interface ResponseStatus {
     data object Sending : ResponseStatus

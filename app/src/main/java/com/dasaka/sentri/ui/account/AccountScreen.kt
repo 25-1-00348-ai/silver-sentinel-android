@@ -72,6 +72,34 @@ fun AccountScreen(
         if (themeMode != null && onChooseTheme != null) {
             ThemeCard(themeMode, onChooseTheme)
         }
+        LegalCard()
+    }
+}
+
+@Composable
+private fun LegalCard() {
+    val uri = LocalUriHandler.current
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                stringResource(R.string.legal_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() }
+            )
+            listOf(
+                R.string.legal_privacy to PRIVACY_URL,
+                R.string.legal_terms to TERMS_URL,
+                R.string.legal_cookies to COOKIES_URL,
+                R.string.legal_data_deletion to DATA_DELETION_URL
+            ).forEach { (label, url) ->
+                TextButton(
+                    onClick = { runCatching { uri.openUri(url) } },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(label), modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
     }
 }
 
@@ -258,7 +286,7 @@ private fun PrivacyNotice(busy: Boolean, onAccept: () -> Unit) {
                 modifier = Modifier.semantics { heading() }
             )
             Text(stringResource(R.string.consent_body))
-            TextButton(onClick = { uri.openUri(PRIVACY_URL) }) {
+            TextButton(onClick = { runCatching { uri.openUri(PRIVACY_URL) } }) {
                 Text(stringResource(R.string.consent_read))
             }
             Button(
@@ -275,6 +303,8 @@ private fun ErrorText(error: SignInError) {
     val message = when (error.problem) {
         SignInProblem.OFFLINE -> stringResource(R.string.error_offline)
         SignInProblem.BAD_REPLY -> stringResource(R.string.error_bad_reply)
+        SignInProblem.CONFLICT -> stringResource(R.string.sign_in_err_conflict)
+        SignInProblem.UNAVAILABLE -> stringResource(R.string.report_err_unavailable)
         SignInProblem.SERVER -> error.message ?: stringResource(R.string.error_bad_reply)
         SignInProblem.NOT_CONFIGURED -> stringResource(R.string.sign_in_not_configured)
         SignInProblem.NO_GOOGLE_ACCOUNT -> stringResource(R.string.sign_in_no_account)

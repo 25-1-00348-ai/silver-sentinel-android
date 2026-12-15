@@ -184,4 +184,30 @@ class FavoritesAndLocaleScreenTest {
         compose.onNodeWithText("Bisaya").performClick()
         compose.onNodeWithText("Pag-sign in gamit ang Google").assertIsDisplayed()
     }
+
+    @Test
+    fun tappingASavedStopOpensItsParentRoute() {
+        var opened: Route? = null
+        val savedStop = Favorite("f-stop", FavoriteTarget.STOP, null, "s2")
+        val signedIn = Account.SignedIn(
+            Profile("Rider", "contributor", "active", null, null, PRIVACY_NOTICE_VERSION, false)
+        )
+        compose.setContent {
+            FavoritesScreen(
+                account = signedIn,
+                favorites = Loadable.Loaded(listOf(savedStop)),
+                error = null,
+                routes = listOf(route),
+                stopNames = mapOf("s2" to "VSU Main Gate"),
+                stopRoutes = mapOf("s2" to route),
+                onOpenRoute = { opened = it },
+                onRemove = {},
+                onRetry = {},
+                onOpenAccount = {}
+            )
+        }
+
+        compose.onNodeWithText("VSU Main Gate").performClick()
+        assertEquals(route, opened)
+    }
 }

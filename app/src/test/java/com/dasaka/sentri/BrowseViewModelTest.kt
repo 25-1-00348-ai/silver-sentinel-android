@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -191,5 +192,17 @@ class BrowseViewModelTest {
 
         assertEquals(Loadable.Loaded(emptyList<Fare>()), viewModel.state.value.fares)
         assertEquals(boarding, viewModel.state.value.boarding)
+    }
+
+    @Test
+    fun resolveStopFavoritesPopulatesNamesAndParentRoutes() {
+        val repository = FakeRepository { listOf(route) }
+        val viewModel = BrowseViewModel(repository)
+
+        assertTrue(viewModel.state.value.knownStopNames.isEmpty())
+        viewModel.resolveStopFavorites(setOf("s1"))
+
+        assertEquals("First", viewModel.state.value.knownStopNames["s1"])
+        assertEquals(route, viewModel.state.value.knownStopRoutes["s1"])
     }
 }

@@ -1,6 +1,5 @@
 <resources>
     <string name="app_name">Sentri</string>
-    <string name="routes_title">Routes</string>
     <string name="route_direction">%1$s to %2$s</string>
     <string name="back">Back</string>
     <string name="retry">Try again</string>
@@ -38,6 +37,9 @@
     <string name="nav_about">About</string>
     <string name="nav_account">Account</string>
     <string name="offline_banner">Offline — last updated %1$s</string>
+    <string name="live_next_scheduled">Next scheduled departure: %1$s</string>
+    <string name="live_next_scheduled_bus">Next scheduled departure: %1$s (%2$s)</string>
+    <string name="live_view_schedules">View schedules</string>
     <string name="respond_still_true_prompt">Still true?</string>
     <string name="respond_still_true">Still true</string>
     <string name="respond_wrong">Wrong</string>
@@ -84,6 +86,12 @@
     <string name="sign_in_no_account">No Google account was found on this phone. Add one in the phone settings, then try again.</string>
     <string name="sign_in_google_failed">Google sign-in did not finish. Try again.</string>
     <string name="sign_in_session_ended">Your sign-in ended. Please sign in again.</string>
+    <string name="sign_in_err_conflict">This email is already linked to a different Google account.</string>
+    <string name="legal_title">Privacy and legal</string>
+    <string name="legal_privacy">Privacy Policy</string>
+    <string name="legal_terms">Terms of Use</string>
+    <string name="legal_cookies">Cookie Notice</string>
+    <string name="legal_data_deletion">Data Deletion Info</string>
     <string name="language_title">Language (UI labels)</string>
     <string name="language_note">Changes app labels between English, Filipino and Bisaya.</string>
     <string name="language_en">English</string>
@@ -130,12 +138,14 @@
     <string name="saved_stops_heading">Stops</string>
     <string name="saved_unknown_route">Saved route</string>
     <string name="saved_unknown_stop">Saved stop</string>
+    <string name="saved_err_conflict">This route or stop is already saved in your favorites.</string>
     <string name="saved_add_for">Save %1$s</string>
     <string name="saved_remove_for">Remove %1$s from saved</string>
     <string name="report_title">Submit report</string>
     <string name="report_action_new">Report an update</string>
     <string name="report_action_fare">Report a fare</string>
     <string name="report_route_label">Route</string>
+    <string name="report_change_route">Change</string>
     <string name="report_bus_type_label">Bus type (required)</string>
     <string name="report_no_bus_types">No bus types are available yet.</string>
     <string name="report_type_label">Report type</string>
@@ -154,7 +164,7 @@
     <string name="report_fare_selected">Selected fare: ₱%1$d.00</string>
     <string name="report_fare_pick_amount">Choose the fare amount below.</string>
     <string name="report_peso_chip">₱%1$d</string>
-    <string name="report_location_note">Location is checked once when you send a report and is never stored. You can also submit using the stop list.</string>
+    <string name="report_location_note">Location is checked once when you send a report and is never stored. If GPS is off or weak, you can submit using the stop list.</string>
     <string name="report_send">Send report</string>
     <string name="report_submit_stop_list">Submit using stop list</string>
     <string name="report_gate_sign_in">Sign in from the Account tab to submit a rider report.</string>
@@ -168,10 +178,10 @@
     <string name="report_back_to_route">Back to route</string>
     <string name="report_send_another">Send another</string>
     <string name="report_waiting_signal">Waiting for signal</string>
-    <string name="report_waiting_signal_note">Your report is queued for up to 5 minutes. Tap Try again once you are back online.</string>
+    <string name="report_waiting_signal_note">Your report is queued for up to 5 minutes. Tap Try again once you are back online to check location and send.</string>
     <string name="report_discarded">Queued report expired after 5 minutes. Submit a fresh report instead.</string>
     <string name="report_retry_location">Retry location</string>
-    <string name="report_err_too_far">You appear more than 300 m from this route. Retry closer or submit using the stop list.</string>
+    <string name="report_err_too_far">You appear more than 300 m from this route. Move closer to retry, or cancel.</string>
     <string name="report_err_location_inaccurate">GPS signal is weak. Retry location or submit using the stop list.</string>
     <string name="report_err_no_permission">Location permission was not granted. Retry location or submit using the stop list.</string>
     <string name="report_err_rate_limited">You already sent this report type for this route in the last 5 minutes.</string>
@@ -179,6 +189,7 @@
     <string name="report_err_stale">This report is too old to send. Submit a fresh report instead.</string>
     <string name="report_err_consent">Accept the updated privacy notice in the Account tab to continue.</string>
     <string name="report_err_conflict">This report was already recorded. Refresh the route to see the latest status.</string>
+    <string name="report_err_unavailable">Service is temporarily unavailable. Try again in a moment.</string>
     <string name="about_what_title">What Sentri does</string>
     <string name="about_what">Sentri shows bus routes, stops, departure times and fares for the Ormoc to Baybay corridor, in both directions.</string>
     <string name="about_data_title">About the information</string>

@@ -168,7 +168,11 @@ class AccountViewModelTest {
             IOException("offline") to SignInError(SignInProblem.OFFLINE),
             BadReplyException() to SignInError(SignInProblem.BAD_REPLY),
             ApiException("CONFLICT", "Already used.") to
-                SignInError(SignInProblem.SERVER, "Already used.")
+                SignInError(SignInProblem.CONFLICT, "Already used."),
+            ApiException("UNAVAILABLE", "Down.") to
+                SignInError(SignInProblem.UNAVAILABLE, "Down."),
+            ApiException("RATE_LIMITED", "Slow down.") to
+                SignInError(SignInProblem.SERVER, "Slow down.")
         )
         problems.forEach { (error, expected) ->
             repository.signIn = { throw error }
@@ -316,7 +320,10 @@ class AccountViewModelTest {
             "REPORT_STALE" to ResponseProblem.STALE,
             "CONFLICT" to ResponseProblem.OPPOSITE,
             "NOT_FOUND" to ResponseProblem.NOT_FOUND,
-            "CONSENT_REQUIRED" to ResponseProblem.CONSENT
+            "CONSENT_REQUIRED" to ResponseProblem.CONSENT,
+            "SUSPENDED" to ResponseProblem.SUSPENDED,
+            "DELETION_PENDING" to ResponseProblem.DELETION_PENDING,
+            "UNAVAILABLE" to ResponseProblem.UNAVAILABLE
         )
         reasons.forEach { (code, problem) ->
             val repository = FakeRepository(profile())
@@ -411,5 +418,42 @@ class AccountViewModelTest {
         assertEquals(Account.SignedOut(), viewModel.state.value)
         assertEquals(1, source.cleared)
         assertTrue(repository.calls.none { it.startsWith("delete") })
+    }
+
+    @Test
+    fun restrictedOrUnconsentedAccountsCannotRespond() {
+        listOf(
+            profile(status = "suspended"),
+            profile(deleting = true),
+            profile(version = null)
+        ).forEach { restricted ->
+            val repository = FakeRepository(restricted)
+            val (viewModel, source) = signedInWith(repository)
+
+            viewModel.respond(source, "r1", ResponseKind.CONFIRM)
+
+            assertTrue(viewModel.responses.value.isEmpty())
+            assertTrue(repository.calls.none { it.startsWith("respond") })
+        }
+    }
+
+    @Test
+    fun signInMapsConflictAndUnavailableToDistinctProblems() {
+        listOf(
+            "CONFLICT" to SignInProblem.CONFLICT,
+            "UNAVAILABLE" to SignInProblem.UNAVAILABLE
+        ).forEach { (opCode, expected) ->
+            val repository = FakeRepository(profile())
+            repository.signIn = { throw ApiException(opCode, "msg") }
+            val source = FakeSource(IdTokenResult.NoAccount, token("g"))
+            val viewModel = AccountViewModel(repository, notice)
+
+            viewModel.signIn(source)
+
+            assertEquals(
+                Account.SignedOut(SignInError(expected, "msg")),
+                viewModel.state.value
+            )
+        }
     }
 }
