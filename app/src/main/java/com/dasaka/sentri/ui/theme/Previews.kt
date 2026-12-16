@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.dasaka.sentri.data.BusType
 import com.dasaka.sentri.data.DayType
+import com.dasaka.sentri.data.Departure
 import com.dasaka.sentri.data.Favorite
 import com.dasaka.sentri.data.FavoriteTarget
 import com.dasaka.sentri.data.IdTokenResult
@@ -27,12 +28,14 @@ import com.dasaka.sentri.ui.browse.BrowseScreen
 import com.dasaka.sentri.ui.browse.BrowseState
 import com.dasaka.sentri.ui.browse.Loadable
 import com.dasaka.sentri.ui.browse.RouteDetail
+import com.dasaka.sentri.ui.browse.RouteSummary
 import com.dasaka.sentri.ui.favorites.FavoriteActions
 import com.dasaka.sentri.ui.favorites.FavoritesScreen
 import com.dasaka.sentri.ui.report.ReportActions
 import com.dasaka.sentri.ui.report.ReportScreen
 import com.dasaka.sentri.ui.report.ReportState
 import java.time.LocalDateTime
+import java.time.LocalTime
 
 private val PREVIEW_ROUTES = listOf(
     Route("r-ob", "OB", "Ormoc to Baybay", "Ormoc", "Baybay"),
@@ -66,6 +69,7 @@ private val PREVIEW_BROWSE_ACTIONS = object : BrowseActions {
     override fun refreshLive() {}
     override fun chooseBoarding(stop: Stop) {}
     override fun chooseAlighting(stop: Stop) {}
+    override fun swapFareDirection() {}
 }
 
 private val PREVIEW_REPORT_ACTIONS = object : ReportActions {
@@ -116,12 +120,43 @@ fun HomeScreenPreview() {
         BrowseScreen(
             state = BrowseState(
                 routes = Loadable.Loaded(PREVIEW_ROUTES),
+                routeSummaries = mapOf(
+                    "r-ob" to RouteSummary(
+                        departures = listOf(Departure("d1", "s1", "Ordinary", LocalTime.of(9, 45))),
+                        startingFare = "25.00",
+                        latestLive = LiveEntry("l1", LiveValue.SEATS_AVAILABLE, "s2", "Ordinary", true, false, 180)
+                    )
+                ),
                 offlineUpdatedAtMillis = 1_000_000L
             ),
             actions = PREVIEW_BROWSE_ACTIONS,
             account = {},
             saved = {},
+            clock = { LocalDateTime.of(2026, 12, 14, 9, 0) },
             nowMillis = { 1_180_000L }
+        )
+    }
+}
+
+@Preview(name = "Home (High Contrast Light)", showSystemUi = true)
+@Composable
+fun HomeScreenHighContrastPreview() {
+    SentriTheme(darkTheme = false, highContrast = true, textSize = TextSizeOption.LARGE) {
+        BrowseScreen(
+            state = BrowseState(
+                routes = Loadable.Loaded(PREVIEW_ROUTES),
+                routeSummaries = mapOf(
+                    "r-ob" to RouteSummary(
+                        departures = listOf(Departure("d1", "s1", "Ordinary", LocalTime.of(9, 45))),
+                        startingFare = "25.00",
+                        latestLive = LiveEntry("l1", LiveValue.SEATS_AVAILABLE, "s2", "Ordinary", true, false, 180)
+                    )
+                )
+            ),
+            actions = PREVIEW_BROWSE_ACTIONS,
+            account = {},
+            saved = {},
+            clock = { LocalDateTime.of(2026, 12, 14, 9, 0) }
         )
     }
 }

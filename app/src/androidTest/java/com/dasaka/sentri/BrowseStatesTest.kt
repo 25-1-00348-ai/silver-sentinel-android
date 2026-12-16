@@ -267,7 +267,7 @@ class BrowseStatesTest {
     @Test
     fun controlsAreLargeEnoughAndSectionsAreHeadings() {
         show()
-        compose.onNodeWithText("Search").assertTouchTarget()
+        compose.onNodeWithContentDescription("Search").assertTouchTarget()
         openRoute()
         compose.onNodeWithContentDescription("Back").assertTouchTarget()
         listOf("Live", "Times", "Fare", "Stops").forEach {

@@ -13,6 +13,7 @@ import com.dasaka.sentri.ui.browse.BrowseViewModel
 import com.dasaka.sentri.ui.browse.Loadable
 import java.io.IOException
 import java.time.DayOfWeek
+import java.time.LocalTime
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -204,5 +205,61 @@ class BrowseViewModelTest {
 
         assertEquals("First", viewModel.state.value.knownStopNames["s1"])
         assertEquals(route, viewModel.state.value.knownStopRoutes["s1"])
+    }
+
+    @Test
+    fun loadRouteSummariesPopulatesDeparturesStartingFareAndLatestLive() {
+        val repository = object : TransitRepository {
+            override suspend fun routes(query: String) = listOf(route)
+            override suspend fun stops(routeUuid: String) =
+                listOf(Stop("s1", "First", 1), Stop("s2", "Second", 2))
+            override suspend fun departures(routeUuid: String, dayType: DayType) =
+                listOf(
+                    Departure("d1", "s1", "Ordinary", LocalTime.of(7, 0)),
+                    Departure("d2", "s2", "Ordinary", LocalTime.of(7, 15))
+                )
+            override suspend fun fares(routeUuid: String) = listOf(
+                Fare("f1", "s1", "s2", "Air-conditioned", "45.00", "36.00"),
+                Fare("f2", "s1", "s2", "Ordinary", "25.00", "20.00")
+            )
+            override suspend fun live(routeUuid: String) = listOf(reported)
+        }
+        val viewModel = BrowseViewModel(repository)
+
+        viewModel.loadRouteSummaries()
+
+        val summary = viewModel.state.value.routeSummaries[route.uuid]
+        assertEquals(listOf("d1"), summary?.departures?.map { it.uuid })
+        assertEquals("25.00", summary?.startingFare)
+        assertEquals(reported, summary?.latestLive)
+    }
+
+    @Test
+    fun swapFareDirectionSwitchesToReverseCorridorRouteAndSwapsStops() {
+        val outbound = Route("r-ob", "OB", "Ormoc to Baybay", "Ormoc", "Baybay")
+        val inbound = Route("r-bo", "BO", "Baybay to Ormoc", "Baybay", "Ormoc")
+        val repository = object : TransitRepository {
+            override suspend fun routes(query: String) = listOf(outbound, inbound)
+            override suspend fun stops(routeUuid: String) = if (routeUuid == outbound.uuid) {
+                listOf(Stop("ob-1", "Ormoc Terminal", 1), Stop("ob-2", "Baybay Terminal", 2))
+            } else {
+                listOf(Stop("bo-1", "Baybay Terminal", 1), Stop("bo-2", "Ormoc Terminal", 2))
+            }
+            override suspend fun departures(routeUuid: String, dayType: DayType) = emptyList<Departure>()
+            override suspend fun fares(routeUuid: String) = emptyList<Fare>()
+            override suspend fun live(routeUuid: String) = emptyList<LiveEntry>()
+        }
+        val viewModel = BrowseViewModel(repository)
+
+        viewModel.openRoute(outbound)
+        viewModel.chooseBoarding(Stop("ob-1", "Ormoc Terminal", 1))
+        viewModel.chooseAlighting(Stop("ob-2", "Baybay Terminal", 2))
+
+        viewModel.swapFareDirection()
+
+        val state = viewModel.state.value
+        assertEquals(inbound, state.selected)
+        assertEquals("Baybay Terminal", state.boarding?.name)
+        assertEquals("Ormoc Terminal", state.alighting?.name)
     }
 }

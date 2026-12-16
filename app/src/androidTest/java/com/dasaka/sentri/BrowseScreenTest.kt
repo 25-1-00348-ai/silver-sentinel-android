@@ -3,9 +3,12 @@ package com.dasaka.sentri
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -83,7 +86,7 @@ class BrowseScreenTest {
         show()
 
         compose.onNodeWithText("Search routes").performTextInput("test")
-        compose.onNodeWithText("Search").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.onNodeWithText("Test route").performClick()
         compose.onNodeWithText("Times").performClick()
 
@@ -106,7 +109,7 @@ class BrowseScreenTest {
         show()
 
         compose.onNodeWithText("Search routes").performTextInput("nowhere")
-        compose.onNodeWithText("Search").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.onNodeWithText("No routes match “nowhere”.").assertIsDisplayed()
 
         compose.onNodeWithText("Clear search").performClick()
@@ -145,11 +148,10 @@ class BrowseScreenTest {
         compose.onNodeWithText("Reported 3 min ago").assertIsDisplayed()
         compose.onNodeWithText("Verified").assertIsDisplayed()
 
-        // The old entry comes last, labelled in words, and points to the schedule.
+        // The old entry comes last, labelled "Stale · <age>" without Verified, and points to the schedule.
         compose.onNodeWithText("Full").assertIsDisplayed()
-        compose.onNodeWithText("Reported 40 min ago").assertIsDisplayed()
-        compose.onNodeWithText("Unconfirmed").assertIsDisplayed()
-        compose.onNodeWithText("Stale").assertIsDisplayed()
+        compose.onNodeWithText("Stale · 40 min ago").assertIsDisplayed()
+        compose.onAllNodesWithText("Verified").assertCountEquals(1)
         compose.onNodeWithText("Out of date. Check the listed times on the Times tab.")
             .assertIsDisplayed()
     }
@@ -216,7 +218,7 @@ class BrowseScreenTest {
     @Test
     fun theDemoNoticeStaysOnEveryPage() {
         showWithDemoNoticeAt(LocalDateTime.of(2026, 12, 7, 5, 30))
-        val notice = "Demo data. Not real times or fares."
+        val notice = "Demo data · Not real times or fares"
         compose.onNodeWithText(notice).assertIsDisplayed()
 
         compose.onNodeWithText("About").performClick()

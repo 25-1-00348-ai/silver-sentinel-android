@@ -65,6 +65,7 @@ class FavoritesAndLocaleScreenTest {
         override fun refreshLive() {}
         override fun chooseBoarding(stop: Stop) {}
         override fun chooseAlighting(stop: Stop) {}
+        override fun swapFareDirection() {}
     }
 
     private val noAccountActions = object : AccountActions {
@@ -115,7 +116,7 @@ class FavoritesAndLocaleScreenTest {
     }
 
     @Test
-    fun liveCardShowsHalfWindowStillTruePromptAndFlagAction() {
+    fun liveCardShowsEqualResponseButtonsAndTopRightFlagAction() {
         val responses = mutableListOf<Pair<String, ResponseKind>>()
         val agedArrival = LiveEntry("l1", LiveValue.DELAYED, null, "Ordinary", false, false, 960, "rep-1")
         compose.setContent {
@@ -131,7 +132,9 @@ class FavoritesAndLocaleScreenTest {
             )
         }
 
-        compose.onNodeWithText("Still true?").assertIsDisplayed()
+        compose.onNodeWithText("Still true").assertIsDisplayed()
+        compose.onNodeWithText("Wrong").assertIsDisplayed()
+        compose.onNodeWithText("Still true?").assertDoesNotExist()
         compose.onNodeWithContentDescription("Flag: Bus is delayed").performClick()
 
         assertEquals(listOf("rep-1" to ResponseKind.FLAG), responses)
@@ -209,5 +212,28 @@ class FavoritesAndLocaleScreenTest {
 
         compose.onNodeWithText("VSU Main Gate").performClick()
         assertEquals(route, opened)
+    }
+
+    @Test
+    fun emptyFavoritesScreenExplainsHowToSaveRoutesAndStops() {
+        val signedIn = Account.SignedIn(
+            Profile("Rider", "contributor", "active", null, null, PRIVACY_NOTICE_VERSION, false)
+        )
+        compose.setContent {
+            FavoritesScreen(
+                account = signedIn,
+                favorites = Loadable.Loaded(emptyList()),
+                error = null,
+                routes = listOf(route),
+                stopNames = emptyMap(),
+                onOpenRoute = {},
+                onRemove = {},
+                onRetry = {},
+                onOpenAccount = {}
+            )
+        }
+
+        compose.onNodeWithText("No saved routes or stops yet").assertIsDisplayed()
+        compose.onNodeWithText("Tap the star icon", substring = true).assertIsDisplayed()
     }
 }

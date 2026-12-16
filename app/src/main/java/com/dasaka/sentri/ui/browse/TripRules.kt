@@ -41,6 +41,14 @@ fun originDepartures(departures: List<Departure>, stops: List<Stop>): List<Depar
 fun nextDeparture(departures: List<Departure>, now: LocalTime): Departure? =
     departures.filter { it.time >= now.truncatedTo(ChronoUnit.MINUTES) }.minByOrNull { it.time }
 
+/** Minutes from [now] until [departureTime], floored at 0. */
+fun minutesUntil(departureTime: LocalTime, now: LocalTime): Long =
+    ChronoUnit.MINUTES.between(now.truncatedTo(ChronoUnit.MINUTES), departureTime).coerceAtLeast(0L)
+
+/** True when a scheduled departure on today's timetable has already passed. */
+fun isPastDeparture(departureTime: LocalTime, now: LocalTime): Boolean =
+    departureTime.isBefore(now.truncatedTo(ChronoUnit.MINUTES))
+
 /**
  * True when a fresh live report is past half its freshness window and can still be confirmed
  * (BR22 / AC-50: > 15 min for arrivals, > 7.5 min for occupancy).

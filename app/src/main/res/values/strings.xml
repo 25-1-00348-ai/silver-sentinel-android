@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">Sentri</string>
+    <string name="splash_tagline">Ormoc–Baybay corridor bus tracker</string>
     <string name="route_direction">%1$s to %2$s</string>
     <string name="back">Back</string>
     <string name="retry">Try again</string>
@@ -19,6 +20,7 @@
     <string name="day_saturday">Saturday</string>
     <string name="day_sunday_holiday">Sunday or holiday</string>
     <string name="fare_title">Check a fare</string>
+    <string name="fare_swap_direction">Swap direction</string>
     <string name="boarding">Get on at: %1$s</string>
     <string name="alighting">Get off at: %1$s</string>
     <string name="choose_stop">choose a stop</string>
@@ -40,10 +42,8 @@
     <string name="live_next_scheduled">Next scheduled departure: %1$s</string>
     <string name="live_next_scheduled_bus">Next scheduled departure: %1$s (%2$s)</string>
     <string name="live_view_schedules">View schedules</string>
-    <string name="respond_still_true_prompt">Still true?</string>
     <string name="respond_still_true">Still true</string>
     <string name="respond_wrong">Wrong</string>
-    <string name="respond_flag">Flag</string>
     <string name="respond_still_true_for">Still true: %1$s</string>
     <string name="respond_wrong_for">Wrong: %1$s</string>
     <string name="respond_flag_for">Flag: %1$s</string>
@@ -92,7 +92,7 @@
     <string name="legal_terms">Terms of Use</string>
     <string name="legal_cookies">Cookie Notice</string>
     <string name="legal_data_deletion">Data Deletion Info</string>
-    <string name="language_title">Language (UI labels)</string>
+    <string name="language_title">Language</string>
     <string name="language_note">Changes app labels between English, Filipino and Bisaya.</string>
     <string name="language_en">English</string>
     <string name="language_fil">Filipino</string>
@@ -102,9 +102,20 @@
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
-    <string name="demo_banner">Demo data. Not real times or fares.</string>
+    <string name="display_title">Display</string>
+    <string name="display_text_size">Text size</string>
+    <string name="text_size_default">Default</string>
+    <string name="text_size_large">Large</string>
+    <string name="text_size_extra_large">Extra large</string>
+    <string name="display_preview_label">Live preview</string>
+    <string name="display_preview_sample">Ormoc to Baybay · Next bus 6:00 AM</string>
+    <string name="display_high_contrast">High contrast</string>
+    <string name="display_high_contrast_note">Stronger borders and 7:1 contrast in Light and Dark themes.</string>
+    <string name="demo_banner">Demo data · Not real times or fares</string>
     <string name="home_heading">Where are you going?</string>
     <string name="home_subheading">Buses between Ormoc and Baybay</string>
+    <string name="route_card_next_bus">Next %1$s</string>
+    <string name="route_card_from_fare">From ₱%1$s</string>
     <string name="tab_live">Live</string>
     <string name="tab_times">Times</string>
     <string name="tab_fare">Fare</string>
@@ -112,6 +123,11 @@
     <string name="next_departure">Next scheduled: %1$s</string>
     <string name="next_departure_none">No more scheduled departures today.</string>
     <string name="next_departure_note">From the listed schedule, not a live report.</string>
+    <string name="departures_past">Departed</string>
+    <string name="countdown_now">Now</string>
+    <string name="countdown_min">in %1$d min</string>
+    <string name="countdown_hr">in %1$d hr</string>
+    <string name="countdown_hr_min">in %1$d hr %2$d min</string>
     <string name="live_title">Live information</string>
     <string name="live_note">Reports from other riders. Refreshes about every 45 seconds while this page is open.</string>
     <string name="live_empty">No rider reports right now. Check the listed times on the Times tab.</string>
@@ -119,7 +135,7 @@
     <string name="live_reported">Reported %1$s</string>
     <string name="live_verified">Verified</string>
     <string name="live_unconfirmed">Unconfirmed</string>
-    <string name="live_stale">Stale</string>
+    <string name="live_stale_short">Stale · %1$s</string>
     <string name="live_stale_note">Out of date. Check the listed times on the Times tab.</string>
     <string name="live_arrived_now">Bus has arrived</string>
     <string name="live_delayed">Bus is delayed</string>
@@ -133,7 +149,9 @@
     <string name="age_days">%1$d d ago</string>
     <string name="saved_heading">Saved favorites</string>
     <string name="saved_sign_in_body">Sign in from the Account tab to save favorite routes and stops for quick access.</string>
-    <string name="saved_empty">No saved routes or stops yet. Open a route and tap the bookmark icon to save it.</string>
+    <string name="saved_empty_title">Save your daily routes and stops</string>
+    <string name="saved_empty">No saved routes or stops yet.</string>
+    <string name="saved_empty_steps">Open any route and tap the bookmark icon at the top, or open its Stops tab to bookmark your boarding stop.</string>
     <string name="saved_routes_heading">Routes</string>
     <string name="saved_stops_heading">Stops</string>
     <string name="saved_unknown_route">Saved route</string>

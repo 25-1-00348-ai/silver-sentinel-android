@@ -1,21 +1,32 @@
 package com.dasaka.sentri.ui.browse
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -25,7 +36,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryScrollableTabRow
@@ -49,6 +59,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -57,7 +69,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -67,16 +81,18 @@ import com.dasaka.sentri.data.DayType
 import com.dasaka.sentri.data.Departure
 import com.dasaka.sentri.data.Fare
 import com.dasaka.sentri.data.LiveEntry
+import com.dasaka.sentri.data.LiveValue
 import com.dasaka.sentri.data.ResponseKind
+import com.dasaka.sentri.data.Route
+import com.dasaka.sentri.data.Stop
 import com.dasaka.sentri.ui.account.ReportAccess
 import com.dasaka.sentri.ui.account.Reporting
 import com.dasaka.sentri.ui.account.ResponseProblem
 import com.dasaka.sentri.ui.account.ResponseStatus
 import com.dasaka.sentri.ui.favorites.FavoriteActions
-import com.dasaka.sentri.data.LiveValue
-import com.dasaka.sentri.data.Route
-import com.dasaka.sentri.data.Stop
+import com.dasaka.sentri.ui.theme.SentriThemeDefaults
 import java.time.LocalDateTime
+import java.time.LocalTime
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -105,7 +121,6 @@ fun RouteDetail(
     onReportFare: ((origin: Stop?, destination: Stop?) -> Unit)? = null
 ) {
     var tab by rememberSaveable(route.uuid) { mutableIntStateOf(0) }
-    // Moves on while the screen is open, so a departed bus stops being "next".
     val now by produceState(clock()) {
         while (true) {
             delay(30_000)
@@ -113,24 +128,37 @@ fun RouteDetail(
         }
     }
     if (tab == 0) PollWhileVisible(livePollMillis, actions::refreshLive)
+    val showPinnedReportBar = tab == 0 && onReport != null && reporting?.access != ReportAccess.NONE
+
     Column(Modifier.fillMaxSize()) {
-        PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
+        PrimaryScrollableTabRow(
+            selectedTabIndex = tab,
+            edgePadding = 8.dp,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
             TABS.forEachIndexed { index, label ->
                 Tab(
                     selected = tab == index,
                     onClick = { tab = index },
-                    text = { Text(stringResource(label)) }
+                    text = {
+                        Text(
+                            stringResource(label),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = if (tab == index) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
                 )
             }
         }
-        // A separate list for each tab, so each starts at its own top.
         key(tab) {
+            val listBottomPadding = if (showPinnedReportBar) 96.dp else 24.dp
             val list: @Composable () -> Unit = {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag(ROUTE_DETAIL_TAG),
-                    contentPadding = PaddingValues(bottom = 24.dp)
+                    contentPadding = PaddingValues(bottom = listBottomPadding)
                 ) {
                     when (tab) {
                         0 -> liveSection(
@@ -138,7 +166,6 @@ fun RouteDetail(
                             actions = actions,
                             now = now,
                             reporting = reporting,
-                            onReport = onReport,
                             onOpenTimes = { tab = 1 }
                         )
                         1 -> departuresSection(route, state, actions, now)
@@ -148,36 +175,77 @@ fun RouteDetail(
                 }
             }
             if (tab == 0) {
-                var manualRefresh by remember { mutableStateOf(false) }
-                val pullState = rememberPullToRefreshState()
-                val scope = rememberCoroutineScope()
-                val refreshing = manualRefresh || state.refreshingLive
-                PullToRefreshBox(
-                    isRefreshing = refreshing,
-                    onRefresh = {
-                        if (manualRefresh) return@PullToRefreshBox
-                        manualRefresh = true
-                        actions.pullRefreshLive()
-                        scope.launch {
-                            // Keep the indicator visible briefly even when instant demo data finishes in <1 ms.
-                            delay(350)
-                            manualRefresh = false
-                        }
-                    },
-                    state = pullState,
-                    indicator = {
-                        PullToRefreshDefaults.Indicator(
-                            modifier = Modifier.align(Alignment.TopCenter),
-                            isRefreshing = refreshing,
-                            state = pullState,
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            color = MaterialTheme.colorScheme.primary
+                Box(Modifier.fillMaxSize()) {
+                    var manualRefresh by remember { mutableStateOf(false) }
+                    val pullState = rememberPullToRefreshState()
+                    val scope = rememberCoroutineScope()
+                    val refreshing = manualRefresh || state.refreshingLive
+                    PullToRefreshBox(
+                        isRefreshing = refreshing,
+                        onRefresh = {
+                            if (manualRefresh) return@PullToRefreshBox
+                            manualRefresh = true
+                            actions.pullRefreshLive()
+                            scope.launch {
+                                delay(350)
+                                manualRefresh = false
+                            }
+                        },
+                        state = pullState,
+                        indicator = {
+                            PullToRefreshDefaults.Indicator(
+                                modifier = Modifier.align(Alignment.TopCenter),
+                                isRefreshing = refreshing,
+                                state = pullState,
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    ) { list() }
+
+                    if (showPinnedReportBar && onReport != null) {
+                        PinnedReportBar(
+                            onReport = onReport,
+                            modifier = Modifier.align(Alignment.BottomCenter)
                         )
-                    },
-                    modifier = Modifier.fillMaxSize()
-                ) { list() }
+                    }
+                }
             } else {
                 list()
+            }
+        }
+    }
+}
+
+@Composable
+private fun PinnedReportBar(onReport: () -> Unit, modifier: Modifier = Modifier) {
+    val ext = SentriThemeDefaults.colors
+    Surface(
+        color = ext.glassSurface,
+        border = BorderStroke(ext.borderWidth, ext.glassBorder),
+        shadowElevation = if (ext.highContrast) 0.dp else 8.dp,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            Button(
+                onClick = onReport,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_add),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.report_action_new))
             }
         }
     }
@@ -203,22 +271,11 @@ private fun LazyListScope.liveSection(
     actions: BrowseActions,
     now: LocalDateTime,
     reporting: Reporting?,
-    onReport: (() -> Unit)?,
     onOpenTimes: () -> Unit
 ) {
     item {
         Heading(stringResource(R.string.live_title))
         Note(stringResource(R.string.live_note))
-        if (onReport != null && reporting?.access != ReportAccess.NONE) {
-            Button(
-                onClick = onReport,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-            ) {
-                Text(stringResource(R.string.report_action_new))
-            }
-        }
     }
     val nextScheduled = nextScheduledFallback(state, now)
     when (val live = state.live) {
@@ -259,6 +316,8 @@ private fun nextScheduledFallback(state: BrowseState, now: LocalDateTime): Depar
 @Composable
 private fun ScheduleFallbackCard(nextScheduled: Departure?, onOpenTimes: () -> Unit) {
     Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = SentriThemeDefaults.cardBorder(),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -270,10 +329,54 @@ private fun ScheduleFallbackCard(nextScheduled: Departure?, onOpenTimes: () -> U
                 } ?: stringResource(R.string.live_next_scheduled, timeLabel(dep.time))
                 Text(text, style = MaterialTheme.typography.titleMedium)
             }
-            OutlinedButton(onClick = onOpenTimes, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = onOpenTimes,
+                border = SentriThemeDefaults.buttonBorder(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
                 Text(stringResource(R.string.live_view_schedules))
             }
         }
+    }
+}
+
+private data class StatusVisual(
+    val iconRes: Int,
+    val accent: Color,
+    val container: Color,
+    val onContainer: Color
+)
+
+@Composable
+private fun statusVisualFor(entry: LiveEntry): StatusVisual {
+    val ext = SentriThemeDefaults.colors
+    return when {
+        entry.stale -> StatusVisual(
+            iconRes = R.drawable.ic_schedule,
+            accent = MaterialTheme.colorScheme.onSurfaceVariant,
+            container = MaterialTheme.colorScheme.surfaceVariant,
+            onContainer = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        entry.value == LiveValue.ARRIVED_NOW || entry.value == LiveValue.SEATS_AVAILABLE -> StatusVisual(
+            iconRes = R.drawable.ic_status_ok,
+            accent = ext.success,
+            container = ext.successContainer,
+            onContainer = ext.onSuccessContainer
+        )
+        entry.value == LiveValue.DELAYED || entry.value == LiveValue.STANDING_ROOM_ONLY -> StatusVisual(
+            iconRes = R.drawable.ic_status_warn,
+            accent = ext.warning,
+            container = ext.warningContainer,
+            onContainer = ext.onWarningContainer
+        )
+        else -> StatusVisual(
+            iconRes = R.drawable.ic_status_danger,
+            accent = ext.danger,
+            container = ext.dangerContainer,
+            onContainer = ext.onDangerContainer
+        )
     }
 }
 
@@ -286,73 +389,199 @@ private fun LiveCard(
     nextScheduled: Departure? = null,
     onOpenTimes: (() -> Unit)? = null
 ) {
+    val ext = SentriThemeDefaults.colors
+    val visual = statusVisualFor(entry)
+    val what = stringResource(liveLabel(entry.value))
+    val reportUuid = entry.reportUuid
+    val status = reportUuid?.let { reporting?.responses?.get(it) }
+    val canFlag = reporting != null &&
+        reporting.access == ReportAccess.ALLOWED &&
+        reportUuid != null &&
+        !entry.stale &&
+        status !is ResponseStatus.Done &&
+        !(status is ResponseStatus.Problem && status.problem in FINAL_PROBLEMS)
+
+    // Fade stale cards gently in standard mode; in high contrast, keep full opacity and explicit label.
+    val cardAlpha = if (entry.stale && !ext.highContrast) 0.78f else 1f
     Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = SentriThemeDefaults.cardBorder(
+            color = if (entry.stale) MaterialTheme.colorScheme.outlineVariant else visual.accent.copy(alpha = 0.45f)
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (ext.highContrast || entry.stale) 0.dp else 2.dp),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            // One item for a screen reader, instead of a handful of loose texts.
-            .semantics(mergeDescendants = true) {}
+            .alpha(cardAlpha)
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                stringResource(liveLabel(entry.value)),
-                style = MaterialTheme.typography.titleMedium
-            )
-            val where = listOfNotNull(
-                stopName?.let { stringResource(R.string.live_at, it) },
-                entry.busType
-            )
-            if (where.isNotEmpty()) Text(where.joinToString(" · "))
-            Text(
-                stringResource(R.string.live_reported, ageText(ageOf(entry.ageSeconds))),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            // Words, not only color, say how far to trust an entry.
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (entry.verified) {
-                    Badge(R.string.live_verified, filled = true)
-                } else {
-                    Badge(R.string.live_unconfirmed, filled = false)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = visual.container,
+                    border = if (ext.highContrast) BorderStroke(ext.borderWidth, visual.accent) else null,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painterResource(visual.iconRes),
+                            contentDescription = null,
+                            tint = visual.accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
-                if (entry.stale) Badge(R.string.live_stale, filled = false)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        what,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    val where = listOfNotNull(
+                        stopName?.let { stringResource(R.string.live_at, it) },
+                        entry.busType
+                    )
+                    if (where.isNotEmpty()) {
+                        Text(where.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                if (canFlag && reportUuid != null) {
+                    val sending = status == ResponseStatus.Sending
+                    val flagDesc = stringResource(R.string.respond_flag_for, what)
+                    IconButton(
+                        onClick = { reporting?.onRespond(reportUuid, ResponseKind.FLAG) },
+                        enabled = !sending,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .semantics { contentDescription = flagDesc }
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_flag),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
+
             if (entry.stale) {
+                // Stale reports omit the Verified badge and display "Stale · <age>" clearly.
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    StatusBadge(
+                        iconRes = R.drawable.ic_schedule,
+                        text = stringResource(
+                            R.string.live_stale_short,
+                            ageText(ageOf(entry.ageSeconds))
+                        ),
+                        container = MaterialTheme.colorScheme.surfaceVariant,
+                        content = MaterialTheme.colorScheme.onSurfaceVariant,
+                        borderColor = MaterialTheme.colorScheme.outline
+                    )
+                }
                 Text(stringResource(R.string.live_stale_note))
                 nextScheduled?.let { dep ->
                     val text = dep.busType?.let {
                         stringResource(R.string.live_next_scheduled_bus, timeLabel(dep.time), it)
                     } ?: stringResource(R.string.live_next_scheduled, timeLabel(dep.time))
-                    Text(text, style = MaterialTheme.typography.bodyMedium)
+                    Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 }
                 if (onOpenTimes != null) {
-                    OutlinedButton(onClick = onOpenTimes) {
+                    OutlinedButton(
+                        onClick = onOpenTimes,
+                        border = SentriThemeDefaults.buttonBorder(),
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
                         Text(stringResource(R.string.live_view_schedules))
                     }
                 }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (entry.verified) {
+                        StatusBadge(
+                            iconRes = R.drawable.ic_status_ok,
+                            text = stringResource(R.string.live_verified),
+                            container = ext.successContainer,
+                            content = ext.onSuccessContainer,
+                            borderColor = ext.success
+                        )
+                    } else {
+                        StatusBadge(
+                            iconRes = R.drawable.ic_status_warn,
+                            text = stringResource(R.string.live_unconfirmed),
+                            container = ext.warningContainer,
+                            content = ext.onWarningContainer,
+                            borderColor = ext.warning
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.live_reported, ageText(ageOf(entry.ageSeconds))),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-            val reportUuid = entry.reportUuid
-            // A stale entry is not worth confirming, and a card with no report cannot be answered.
+
             if (reporting != null && reportUuid != null && !entry.stale) {
                 Respond(
                     reporting = reporting,
                     reportUuid = reportUuid,
-                    what = stringResource(liveLabel(entry.value)),
-                    promptStillTrue = needsStillTruePrompt(entry)
+                    what = what
                 )
             }
         }
     }
 }
 
-/** "Still true", "Wrong", and "Flag", or the reason they are not offered. */
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StatusBadge(
+    iconRes: Int,
+    text: String,
+    container: Color,
+    content: Color,
+    borderColor: Color
+) {
+    val ext = SentriThemeDefaults.colors
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = container,
+        contentColor = content,
+        border = BorderStroke(ext.borderWidth, if (ext.highContrast) borderColor else borderColor.copy(alpha = 0.45f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                painterResource(iconRes),
+                contentDescription = null,
+                tint = content,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/** Two equal wide "Still true" and "Wrong" buttons, or the reason they are not offered. */
 @Composable
 private fun Respond(
     reporting: Reporting,
     reportUuid: String,
-    what: String,
-    promptStillTrue: Boolean
+    what: String
 ) {
+    val ext = SentriThemeDefaults.colors
     when (reporting.access) {
         ReportAccess.NONE -> Unit
         ReportAccess.SIGN_IN -> Note(stringResource(R.string.respond_sign_in))
@@ -360,48 +589,76 @@ private fun Respond(
         ReportAccess.ALLOWED -> {
             val status = reporting.responses[reportUuid]
             when {
-                status is ResponseStatus.Done -> Note(
+                status is ResponseStatus.Done -> Text(
                     stringResource(
                         when (status.kind) {
                             ResponseKind.CONFIRM -> R.string.respond_done_true
                             ResponseKind.DISPUTE -> R.string.respond_done_wrong
                             ResponseKind.FLAG -> R.string.respond_done_flag
                         }
-                    )
+                    ),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
                 )
                 status is ResponseStatus.Problem && status.problem in FINAL_PROBLEMS ->
-                    Note(problemText(status))
+                    Text(
+                        problemText(status),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                 else -> {
-                    if (promptStillTrue) {
-                        Text(
-                            stringResource(R.string.respond_still_true_prompt),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
                     (status as? ResponseStatus.Problem)?.let {
                         Text(problemText(it), color = MaterialTheme.colorScheme.error)
                     }
                     val sending = status == ResponseStatus.Sending
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val stillTrue = stringResource(R.string.respond_still_true_for, what)
-                        val wrong = stringResource(R.string.respond_wrong_for, what)
-                        val flag = stringResource(R.string.respond_flag_for, what)
+                    val stillTrue = stringResource(R.string.respond_still_true_for, what)
+                    val wrong = stringResource(R.string.respond_wrong_for, what)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         OutlinedButton(
                             onClick = { reporting.onRespond(reportUuid, ResponseKind.CONFIRM) },
                             enabled = !sending,
-                            modifier = Modifier.semantics { contentDescription = stillTrue }
-                        ) { Text(stringResource(R.string.respond_still_true)) }
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = ext.chipFill,
+                                contentColor = MaterialTheme.colorScheme.primary
+                            ),
+                            border = SentriThemeDefaults.buttonBorder(
+                                enabled = !sending,
+                                color = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .semantics { contentDescription = stillTrue }
+                        ) {
+                            Text(
+                                stringResource(R.string.respond_still_true),
+                                textAlign = TextAlign.Center,
+                                maxLines = 2
+                            )
+                        }
                         OutlinedButton(
                             onClick = { reporting.onRespond(reportUuid, ResponseKind.DISPUTE) },
                             enabled = !sending,
-                            modifier = Modifier.semantics { contentDescription = wrong }
-                        ) { Text(stringResource(R.string.respond_wrong)) }
-                        OutlinedButton(
-                            onClick = { reporting.onRespond(reportUuid, ResponseKind.FLAG) },
-                            enabled = !sending,
-                            modifier = Modifier.semantics { contentDescription = flag }
-                        ) { Text(stringResource(R.string.respond_flag)) }
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            border = SentriThemeDefaults.buttonBorder(enabled = !sending),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .semantics { contentDescription = wrong }
+                        ) {
+                            Text(
+                                stringResource(R.string.respond_wrong),
+                                textAlign = TextAlign.Center,
+                                maxLines = 2
+                            )
+                        }
                     }
                 }
             }
@@ -430,23 +687,6 @@ private fun problemText(status: ResponseStatus.Problem): String = when (status.p
     ResponseProblem.UNAVAILABLE -> stringResource(R.string.report_err_unavailable)
     ResponseProblem.OFFLINE -> stringResource(R.string.error_offline)
     ResponseProblem.OTHER -> status.message ?: stringResource(R.string.error_bad_reply)
-}
-
-@Composable
-private fun Badge(label: Int, filled: Boolean) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = if (filled) colors.primaryContainer else colors.surface,
-        contentColor = if (filled) colors.onPrimaryContainer else colors.onSurface,
-        border = if (filled) null else BorderStroke(1.dp, colors.outline)
-    ) {
-        Text(
-            stringResource(label),
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        )
-    }
 }
 
 private fun liveLabel(value: LiveValue): Int = when (value) {
@@ -484,31 +724,103 @@ private fun LazyListScope.stopsSection(
                 )
             }
         } else {
-            items(stops.items, key = { "stop-${it.uuid}" }) { stop ->
+            itemsIndexed(stops.items, key = { _, stop -> "stop-${stop.uuid}" }) { index, stop ->
                 val saved = favorites?.isStopSaved(stop.uuid) == true
-                ListItem(
-                    headlineContent = { Text(stop.name) },
-                    leadingContent = { RankBadge(stop.rank) },
-                    trailingContent = if (favorites != null && favorites.signedIn) {
-                        {
-                            IconButton(onClick = { favorites.onToggleStop(stop.uuid) }) {
-                                Icon(
-                                    painterResource(
-                                        if (saved) R.drawable.ic_bookmark
-                                        else R.drawable.ic_bookmark_outline
-                                    ),
-                                    contentDescription = stringResource(
-                                        if (saved) R.string.saved_remove_for
-                                        else R.string.saved_add_for,
-                                        stop.name
-                                    ),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                    } else null
+                StopTimelineRow(
+                    stop = stop,
+                    isFirst = index == 0,
+                    isLast = index == stops.items.lastIndex,
+                    saved = saved,
+                    canSave = favorites != null && favorites.signedIn,
+                    onToggleSave = { favorites?.onToggleStop(stop.uuid) }
                 )
-                HorizontalDivider()
+            }
+        }
+    }
+}
+
+/** Stop row with numbered circle connected by a vertical corridor line. */
+@Composable
+private fun StopTimelineRow(
+    stop: Stop,
+    isFirst: Boolean,
+    isLast: Boolean,
+    saved: Boolean,
+    canSave: Boolean,
+    onToggleSave: () -> Unit
+) {
+    val lineColor = MaterialTheme.colorScheme.primary.copy(
+        alpha = if (SentriThemeDefaults.colors.highContrast) 1f else 0.45f
+    )
+    val lineWidth = if (SentriThemeDefaults.colors.highContrast) 3.dp else 2.dp
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .width(36.dp)
+                .fillMaxHeight(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(lineWidth)
+                    .weight(1f)
+                    .background(if (isFirst) Color.Transparent else lineColor)
+            )
+            RankBadge(stop.rank)
+            Box(
+                modifier = Modifier
+                    .width(lineWidth)
+                    .weight(1f)
+                    .background(if (isLast) Color.Transparent else lineColor)
+            )
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(vertical = 10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    stop.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (isFirst || isLast) FontWeight.Bold else FontWeight.Medium,
+                    modifier = Modifier.weight(1f)
+                )
+                if (canSave) {
+                    IconButton(
+                        onClick = onToggleSave,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Icon(
+                            painterResource(
+                                if (saved) R.drawable.ic_bookmark
+                                else R.drawable.ic_bookmark_outline
+                            ),
+                            contentDescription = stringResource(
+                                if (saved) R.string.saved_remove_for
+                                else R.string.saved_add_for,
+                                stop.name
+                            ),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+            if (!isLast) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
             }
         }
     }
@@ -527,24 +839,36 @@ private fun LazyListScope.departuresSection(
     when (val departures = state.departures) {
         Loadable.Loading -> item { LoadingBlock() }
         is Loadable.Failed -> item { FailedBlock(departures, actions::loadDepartures) }
-        // The stops say which departures leave from the start, so wait for them.
         is Loadable.Loaded -> when (val stops = state.stops) {
             Loadable.Loading -> item { LoadingBlock() }
             is Loadable.Failed -> item { FailedBlock(stops, actions::loadStops) }
             is Loadable.Loaded -> {
                 val fromStart = originDepartures(departures.items, stops.items)
-                // "Next" only means something for today's schedule.
-                if (fromStart.isNotEmpty() && state.dayType == defaultDayType(now.dayOfWeek)) {
-                    item { NextDeparture(nextDeparture(fromStart, now.toLocalTime())) }
+                val isToday = state.dayType == defaultDayType(now.dayOfWeek)
+                val next = if (isToday) nextDeparture(fromStart, now.toLocalTime()) else null
+                if (fromStart.isNotEmpty() && isToday) {
+                    item { NextDepartureBanner(next, now.toLocalTime()) }
                 }
-                departureRows(fromStart, actions)
+                departureRows(
+                    departures = fromStart,
+                    isToday = isToday,
+                    next = next,
+                    nowTime = now.toLocalTime(),
+                    actions = actions
+                )
             }
         }
     }
 }
 
-private fun LazyListScope.departureRows(fromStart: List<Departure>, actions: BrowseActions) {
-    if (fromStart.isEmpty()) {
+private fun LazyListScope.departureRows(
+    departures: List<Departure>,
+    isToday: Boolean,
+    next: Departure?,
+    nowTime: LocalTime,
+    actions: BrowseActions
+) {
+    if (departures.isEmpty()) {
         item {
             MessageBlock(
                 stringResource(R.string.departures_empty),
@@ -552,35 +876,186 @@ private fun LazyListScope.departureRows(fromStart: List<Departure>, actions: Bro
                 actions::loadDepartures
             )
         }
-    } else {
-        items(fromStart, key = { "departure-${it.uuid}" }) { departure ->
-            ListItem(
-                headlineContent = { Text(timeLabel(departure.time)) },
-                supportingContent = departure.busType?.let { name -> { Text(name) } }
+        return
+    }
+    items(departures, key = { "dep-${it.uuid}" }) { departure ->
+        val isNext = isToday && departure.uuid == next?.uuid
+        val isPast = isToday && isPastDeparture(departure.time, nowTime)
+        DepartureRow(
+            departure = departure,
+            isNext = isNext,
+            isPast = isPast,
+            nowTime = nowTime
+        )
+    }
+}
+
+@Composable
+private fun DepartureRow(
+    departure: Departure,
+    isNext: Boolean,
+    isPast: Boolean,
+    nowTime: LocalTime
+) {
+    val ext = SentriThemeDefaults.colors
+    val rowAlpha = if (isPast && !ext.highContrast) 0.52f else 1f
+    val containerColor = when {
+        isNext -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val border = when {
+        isNext -> BorderStroke(
+            width = if (ext.highContrast) 2.dp else 1.5.dp,
+            color = MaterialTheme.colorScheme.primary
+        )
+        else -> SentriThemeDefaults.cardBorder()
+    }
+    Card(
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        border = border,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .alpha(rowAlpha)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_schedule),
+                contentDescription = null,
+                tint = if (isNext) MaterialTheme.colorScheme.onPrimaryContainer
+                else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
             )
-            HorizontalDivider()
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    timeLabel(departure.time),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = if (isNext) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (isNext) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    departure.busType ?: stringResource(R.string.bus_type_other),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isNext) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (isNext) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = ext.accent,
+                    contentColor = ext.onAccent
+                ) {
+                    Text(
+                        countdownLabel(minutesUntil(departure.time, nowTime)),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            } else if (isPast && ext.highContrast) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(ext.borderWidth, MaterialTheme.colorScheme.outline)
+                ) {
+                    Text(
+                        stringResource(R.string.departures_past),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun NextDeparture(next: Departure?) {
+private fun countdownLabel(minutes: Long): String = when {
+    minutes <= 0L -> stringResource(R.string.countdown_now)
+    minutes < 60L -> stringResource(R.string.countdown_min, minutes)
+    minutes % 60L == 0L -> stringResource(R.string.countdown_hr, minutes / 60L)
+    else -> stringResource(R.string.countdown_hr_min, minutes / 60L, minutes % 60L)
+}
+
+@Composable
+private fun NextDepartureBanner(next: Departure?, nowTime: LocalTime) {
+    val ext = SentriThemeDefaults.colors
     Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-        ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = SentriThemeDefaults.cardBorder(MaterialTheme.colorScheme.primary),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(
-                next?.let { stringResource(R.string.next_departure, timeLabel(it.time)) }
-                    ?: stringResource(R.string.next_departure_none),
-                style = MaterialTheme.typography.titleLarge
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    if (next == null) stringResource(R.string.next_departure_none)
+                    else stringResource(R.string.next_departure, timeLabel(next.time)),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                next?.busType?.let { Text(it) }
+                Text(
+                    stringResource(R.string.next_departure_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (next != null) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = ext.accent,
+                    contentColor = ext.onAccent
+                ) {
+                    Text(
+                        countdownLabel(minutesUntil(next.time, nowTime)),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DayChips(chosen: DayType, onChoose: (DayType) -> Unit) {
+    FlowRow(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        listOf(
+            DayType.WEEKDAY to R.string.day_weekday,
+            DayType.SATURDAY to R.string.day_saturday,
+            DayType.SUNDAY_HOLIDAY to R.string.day_sunday_holiday
+        ).forEach { (day, label) ->
+            val selected = chosen == day
+            FilterChip(
+                selected = selected,
+                onClick = { onChoose(day) },
+                label = { Text(stringResource(label)) },
+                colors = SentriThemeDefaults.chipColors(),
+                border = SentriThemeDefaults.chipBorder(selected = selected)
             )
-            Text(stringResource(R.string.next_departure_note))
         }
     }
 }
@@ -589,38 +1064,16 @@ private fun NextDeparture(next: Departure?) {
 private fun RankBadge(rank: Int) {
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        modifier = Modifier.defaultMinSize(minWidth = 30.dp, minHeight = 30.dp)
     ) {
-        // Grows with the text size instead of clipping the number.
-        Text(
-            rank.toString(),
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .defaultMinSize(minWidth = 32.dp)
-                .padding(horizontal = 8.dp, vertical = 6.dp)
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun DayChips(selected: DayType, onChoose: (DayType) -> Unit) {
-    // Wraps onto more lines when the text is large.
-    FlowRow(
-        modifier = Modifier.padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        DayType.entries.forEach { day ->
-            val label = when (day) {
-                DayType.WEEKDAY -> R.string.day_weekday
-                DayType.SATURDAY -> R.string.day_saturday
-                DayType.SUNDAY_HOLIDAY -> R.string.day_sunday_holiday
-            }
-            FilterChip(
-                selected = day == selected,
-                onClick = { onChoose(day) },
-                label = { Text(stringResource(label)) }
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+            Text(
+                rank.toString(),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -639,14 +1092,52 @@ private fun LazyListScope.fareSection(
         return
     }
     item {
-        StopPicker(R.string.boarding, state.boarding, stops, BOARDING_TAG, actions::chooseBoarding)
-        StopPicker(
-            R.string.alighting,
-            state.alighting,
-            stops,
-            ALIGHTING_TAG,
-            actions::chooseAlighting
-        )
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = SentriThemeDefaults.cardBorder(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StopDropdownField(
+                    label = R.string.boarding,
+                    chosen = state.boarding,
+                    stops = stops,
+                    tag = BOARDING_TAG,
+                    onChoose = actions::chooseBoarding
+                )
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    OutlinedButton(
+                        onClick = actions::swapFareDirection,
+                        border = SentriThemeDefaults.buttonBorder(),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = SentriThemeDefaults.colors.chipFill,
+                            contentColor = MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_swap),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.fare_swap_direction))
+                    }
+                }
+                StopDropdownField(
+                    label = R.string.alighting,
+                    chosen = state.alighting,
+                    stops = stops,
+                    tag = ALIGHTING_TAG,
+                    onChoose = actions::chooseAlighting
+                )
+            }
+        }
     }
     item {
         when (val fares = state.fares) {
@@ -669,11 +1160,12 @@ private fun FareResult(
     actions: BrowseActions,
     onReportFare: ((origin: Stop?, destination: Stop?) -> Unit)?
 ) {
-    // Announced by screen readers when the choice of stops changes the answer.
     Column(
         Modifier
             .fillMaxWidth()
-            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(top = 8.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         when (val trip = trip(state.boarding, state.alighting)) {
             Trip.Incomplete -> Note(stringResource(R.string.fare_choose_stops))
@@ -691,31 +1183,21 @@ private fun FareResult(
                     )
                 } else {
                     found.forEach { fare ->
-                        ListItem(
-                            headlineContent = {
-                                Text(fare.busType ?: stringResource(R.string.bus_type_other))
-                            },
-                            supportingContent = {
-                                Column {
-                                    Text(
-                                        stringResource(R.string.fare_regular, fare.regularAmount)
-                                    )
-                                    Text(
-                                        fare.discountedAmount?.let {
-                                            stringResource(R.string.fare_discounted, it)
-                                        } ?: stringResource(R.string.fare_discounted_unlisted)
-                                    )
-                                }
-                            }
-                        )
+                        FarePriceCard(fare)
                     }
                     Note(stringResource(R.string.fare_listed_note))
                 }
                 if (onReportFare != null) {
                     OutlinedButton(
                         onClick = { onReportFare(trip.boarding, trip.alighting) },
+                        border = SentriThemeDefaults.buttonBorder(color = MaterialTheme.colorScheme.primary),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = SentriThemeDefaults.colors.chipFill,
+                            contentColor = MaterialTheme.colorScheme.primary
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
                             .padding(horizontal = 16.dp, vertical = 4.dp)
                     ) {
                         Text(stringResource(R.string.report_action_fare))
@@ -727,7 +1209,56 @@ private fun FareResult(
 }
 
 @Composable
-private fun StopPicker(
+private fun FarePriceCard(fare: Fare) {
+    val ext = SentriThemeDefaults.colors
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = SentriThemeDefaults.cardBorder(),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (ext.highContrast) 0.dp else 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    fare.busType ?: stringResource(R.string.bus_type_other),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "₱${fare.regularAmount}",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text(
+                stringResource(R.string.fare_regular, fare.regularAmount),
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                fare.discountedAmount?.let {
+                    stringResource(R.string.fare_discounted, it)
+                } ?: stringResource(R.string.fare_discounted_unlisted),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun StopDropdownField(
     label: Int,
     chosen: Stop?,
     stops: List<Stop>,
@@ -735,19 +1266,41 @@ private fun StopPicker(
     onChoose: (Stop) -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
-    Box(Modifier.padding(horizontal = 16.dp)) {
+    val ext = SentriThemeDefaults.colors
+    Box {
         OutlinedButton(
             onClick = { open = true },
+            shape = MaterialTheme.shapes.small,
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = ext.chipFill,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            ),
+            border = SentriThemeDefaults.buttonBorder(),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
             modifier = Modifier
                 .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
                 .testTag(tag)
         ) {
-            Text(
-                stringResource(
-                    label,
-                    chosen?.name ?: stringResource(R.string.choose_stop)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    stringResource(
+                        label,
+                        chosen?.name ?: stringResource(R.string.choose_stop)
+                    ),
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.weight(1f)
                 )
-            )
+                Icon(
+                    painterResource(R.drawable.ic_dropdown),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             stops.forEach { stop ->
@@ -769,8 +1322,9 @@ private fun Heading(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
         modifier = Modifier
-            .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)
             .semantics { heading() }
     )
 }
@@ -779,7 +1333,8 @@ private fun Heading(text: String) {
 private fun Note(text: String, isError: Boolean = false) {
     Text(
         text,
-        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+        color = if (isError) MaterialTheme.colorScheme.error
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
     )
 }
