@@ -14,6 +14,7 @@ import com.dasaka.sentri.data.Route
 import com.dasaka.sentri.data.Stop
 import com.dasaka.sentri.data.TransitCache
 import com.dasaka.sentri.data.TransitRepository
+import com.dasaka.sentri.data.freshestFirst
 import java.io.IOException
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -36,6 +37,13 @@ sealed interface Loadable<out T> {
     data class Failed(val message: String?, val badReply: Boolean = false) : Loadable<Nothing>
 }
 
+/** Lightweight summary shown on Home route cards and Saved stops. */
+data class RouteSummary(
+    val departures: List<Departure> = emptyList(),
+    val startingFare: String? = null,
+    val latestLive: LiveEntry? = null
+)
+
 data class BrowseState(
     val routes: Loadable<Route> = Loadable.Loading,
     /** What is typed in the search box. */
@@ -56,6 +64,8 @@ data class BrowseState(
     val knownStopNames: Map<String, String> = emptyMap(),
     /** Parent route for each known stop uuid, so tapping a saved stop opens its route. */
     val knownStopRoutes: Map<String, Route> = emptyMap(),
+    /** Today's departures, lowest starting fare, and freshest live entry per route uuid. */
+    val routeSummaries: Map<String, RouteSummary> = emptyMap(),
     /** True while a manual pull-to-refresh of routes is in flight. */
     val refreshingRoutes: Boolean = false,
     /** True while a manual pull-to-refresh of live entries is in flight. */
@@ -87,6 +97,12 @@ interface BrowseActions {
 
     /** Ensures saved stop favorites have names and parent routes even before opening each route. */
     fun resolveStopFavorites(stopUuids: Set<String>) {}
+
+    /** Loads lightweight next-departure, starting-fare, and latest-live summaries for Home cards. */
+    fun loadRouteSummaries() {}
+
+    /** Swaps boarding/alighting and switches to the reverse corridor route direction when available. */
+    fun swapFareDirection() {}
     fun chooseBoarding(stop: Stop)
     fun chooseAlighting(stop: Stop)
 }
@@ -108,6 +124,8 @@ class BrowseViewModel(
     private var departuresJob: Job? = null
     private var faresJob: Job? = null
     private var liveJob: Job? = null
+    private var summariesJob: Job? = null
+    private var pendingSwappedTrip: Pair<Stop?, Stop?>? = null
 
     init {
         loadRoutes()
@@ -225,11 +243,23 @@ class BrowseViewModel(
             )
             change { state ->
                 if (stops !is Loadable.Loaded) return@change state.copy(stops = stops)
+                val swapped = pendingSwappedTrip
+                pendingSwappedTrip = null
+                val nextBoarding = if (swapped != null) {
+                    matchStop(stops.items, swapped.first)
+                } else {
+                    stops.items.find { it.uuid == state.boarding?.uuid }
+                }
+                val nextAlighting = if (swapped != null) {
+                    matchStop(stops.items, swapped.second)
+                } else {
+                    stops.items.find { it.uuid == state.alighting?.uuid }
+                }
                 // A chosen stop that is no longer on the route is cleared.
                 state.copy(
                     stops = stops,
-                    boarding = stops.items.find { it.uuid == state.boarding?.uuid },
-                    alighting = stops.items.find { it.uuid == state.alighting?.uuid },
+                    boarding = nextBoarding,
+                    alighting = nextAlighting,
                     offlineUpdatedAtMillis = cachedAt,
                     knownStopNames = state.knownStopNames + stops.items.associate { it.uuid to it.name },
                     knownStopRoutes = state.knownStopRoutes + stops.items.associate { it.uuid to route }
@@ -270,6 +300,79 @@ class BrowseViewModel(
                 }
             }
         }
+    }
+
+    override fun loadRouteSummaries() {
+        val routes = (mutableState.value.routes as? Loadable.Loaded)?.items.orEmpty()
+        if (routes.isEmpty()) return
+        val dayType = defaultDayType(today())
+        summariesJob?.cancel()
+        summariesJob = viewModelScope.launch {
+            val updated = mutableMapOf<String, RouteSummary>()
+            val foundNames = mutableMapOf<String, String>()
+            val foundRoutes = mutableMapOf<String, Route>()
+            for (route in routes) {
+                val stops = runCatching {
+                    repository.stops(route.uuid).sortedBy { it.rank }.also {
+                        cache?.saveStops(route.uuid, it, nowMillis())
+                    }
+                }.getOrElse { cache?.stops(route.uuid)?.items.orEmpty() }
+                stops.forEach { stop ->
+                    foundNames[stop.uuid] = stop.name
+                    foundRoutes.putIfAbsent(stop.uuid, route)
+                }
+                val rawDepartures = runCatching { repository.departures(route.uuid, dayType) }
+                    .getOrElse { cache?.departures(route.uuid, dayType)?.items.orEmpty() }
+                val departures = if (stops.isNotEmpty()) {
+                    originDepartures(rawDepartures, stops)
+                } else {
+                    rawDepartures.sortedBy { it.time }
+                }
+                val fares = runCatching { repository.fares(route.uuid) }
+                    .getOrElse { cache?.fares(route.uuid)?.items.orEmpty() }
+                val live = runCatching { repository.live(route.uuid) }.getOrElse { emptyList() }
+                val startingFare = fares
+                    .minByOrNull { it.regularAmount.toDoubleOrNull() ?: Double.MAX_VALUE }
+                    ?.regularAmount
+                val latestLive = live.freshestFirst().firstOrNull()
+                updated[route.uuid] = RouteSummary(
+                    departures = departures,
+                    startingFare = startingFare,
+                    latestLive = latestLive
+                )
+            }
+            mutableState.update {
+                it.copy(
+                    routeSummaries = it.routeSummaries + updated,
+                    knownStopNames = it.knownStopNames + foundNames,
+                    knownStopRoutes = it.knownStopRoutes + foundRoutes
+                )
+            }
+        }
+    }
+
+    override fun swapFareDirection() {
+        val current = mutableState.value
+        val selected = current.selected ?: return
+        val routes = (current.routes as? Loadable.Loaded)?.items.orEmpty()
+        val reverse = routes.find {
+            it.uuid != selected.uuid &&
+                it.originName.equals(selected.destinationName, ignoreCase = true) &&
+                it.destinationName.equals(selected.originName, ignoreCase = true)
+        } ?: routes.find { it.uuid != selected.uuid }
+
+        if (reverse != null) {
+            pendingSwappedTrip = current.alighting to current.boarding
+            openRoute(reverse)
+        } else {
+            change { it.copy(boarding = it.alighting, alighting = it.boarding) }
+        }
+    }
+
+    private fun matchStop(stops: List<Stop>, target: Stop?): Stop? {
+        if (target == null) return null
+        return stops.find { it.uuid == target.uuid }
+            ?: stops.find { it.name.equals(target.name, ignoreCase = true) }
     }
 
     private fun cachedStopCatalog(routes: List<Route>): Pair<Map<String, String>, Map<String, Route>> {

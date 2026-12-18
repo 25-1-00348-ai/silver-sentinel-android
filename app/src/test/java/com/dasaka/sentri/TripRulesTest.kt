@@ -9,14 +9,19 @@ import com.dasaka.sentri.ui.browse.Trip
 import com.dasaka.sentri.ui.browse.ageOf
 import com.dasaka.sentri.ui.browse.defaultDayType
 import com.dasaka.sentri.ui.browse.faresFor
+import com.dasaka.sentri.ui.browse.isPastDeparture
+import com.dasaka.sentri.ui.browse.minutesUntil
 import com.dasaka.sentri.ui.browse.nextDeparture
 import com.dasaka.sentri.ui.browse.originDepartures
 import com.dasaka.sentri.ui.browse.searchTerm
 import com.dasaka.sentri.ui.browse.timeLabel
 import com.dasaka.sentri.ui.browse.trip
+import com.dasaka.sentri.ui.theme.TextSizeOption
 import java.time.DayOfWeek
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TripRulesTest {
@@ -100,5 +105,26 @@ class TripRulesTest {
         val result = faresFor(fares, Trip.Valid(first, last))
 
         assertEquals(listOf("match"), result.map { it.uuid })
+    }
+
+    @Test
+    fun countdownAndPastDepartureFollowMinuteBoundaries() {
+        val now = LocalTime.of(9, 15, 40)
+        assertTrue(isPastDeparture(LocalTime.of(9, 14), now))
+        assertFalse(isPastDeparture(LocalTime.of(9, 15), now))
+        assertFalse(isPastDeparture(LocalTime.of(9, 45), now))
+
+        assertEquals(0L, minutesUntil(LocalTime.of(9, 15), now))
+        assertEquals(0L, minutesUntil(LocalTime.of(9, 10), now))
+        assertEquals(30L, minutesUntil(LocalTime.of(9, 45), now))
+        assertEquals(75L, minutesUntil(LocalTime.of(10, 30), now))
+    }
+
+    @Test
+    fun textSizeOptionParsesSavedPreferenceSafely() {
+        assertEquals(TextSizeOption.DEFAULT, TextSizeOption.fromPref(null))
+        assertEquals(TextSizeOption.DEFAULT, TextSizeOption.fromPref("unknown"))
+        assertEquals(TextSizeOption.LARGE, TextSizeOption.fromPref("large"))
+        assertEquals(TextSizeOption.EXTRA_LARGE, TextSizeOption.fromPref("extra_large"))
     }
 }

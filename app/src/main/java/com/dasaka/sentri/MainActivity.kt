@@ -8,6 +8,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -15,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.core.content.edit
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
@@ -39,7 +42,9 @@ import com.dasaka.sentri.ui.report.ReportScreen
 import com.dasaka.sentri.ui.report.ReportViewModel
 import com.dasaka.sentri.ui.theme.AppLocale
 import com.dasaka.sentri.ui.theme.LocalizedApp
+import com.dasaka.sentri.ui.theme.SentriSplashOverlay
 import com.dasaka.sentri.ui.theme.SentriTheme
+import com.dasaka.sentri.ui.theme.TextSizeOption
 import com.dasaka.sentri.ui.theme.ThemeMode
 import com.dasaka.sentri.ui.theme.isDark
 
@@ -92,9 +97,14 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedLocale = AppLocale.fromCode(prefs.getString(KEY_LOCALE, null))
         val savedTheme = ThemeMode.fromPref(prefs.getString(KEY_THEME, null))
+        val savedTextSize = TextSizeOption.fromPref(prefs.getString(KEY_TEXT_SIZE, null))
+        val savedHighContrast = prefs.getBoolean(KEY_HIGH_CONTRAST, false)
         setContent {
             var locale by rememberSaveable { mutableStateOf(savedLocale) }
             var themeMode by rememberSaveable { mutableStateOf(savedTheme) }
+            var textSize by rememberSaveable { mutableStateOf(savedTextSize) }
+            var highContrast by rememberSaveable { mutableStateOf(savedHighContrast) }
+            var showSplash by rememberSaveable { mutableStateOf(true) }
             var usingDemoAccount by rememberSaveable { mutableStateOf(false) }
             val activeTokens: IdTokenSource =
                 if (usingDemoAccount && demoTokens != null) demoTokens else tokens
@@ -145,7 +155,23 @@ class MainActivity : ComponentActivity() {
                 prefs.edit { putString(KEY_THEME, chosen.prefValue) }
             }
 
+            val chooseTextSize: (TextSizeOption) -> Unit = { chosen ->
+                textSize = chosen
+                prefs.edit { putString(KEY_TEXT_SIZE, chosen.prefValue) }
+            }
+
+            val toggleHighContrast: (Boolean) -> Unit = { enabled ->
+                highContrast = enabled
+                prefs.edit { putBoolean(KEY_HIGH_CONTRAST, enabled) }
+            }
+
             val loadedRoutes = (state.routes as? Loadable.Loaded)?.items.orEmpty()
+            LaunchedEffect(loadedRoutes) {
+                if (loadedRoutes.isNotEmpty()) {
+                    viewModel.loadRouteSummaries()
+                }
+            }
+
             val favoriteItems = (favorites as? Loadable.Loaded)?.items.orEmpty()
             LaunchedEffect(favoriteItems, loadedRoutes) {
                 val savedStopIds = favoriteItems
@@ -171,89 +197,103 @@ class MainActivity : ComponentActivity() {
             )
 
             LocalizedApp(locale) {
-                SentriTheme(darkTheme = darkTheme) {
-                    BrowseScreen(
-                        state = state,
-                        actions = viewModel,
-                        demoData = AppData.isDemo,
-                        account = {
-                            AccountScreen(
-                                state = account,
-                                actions = accountViewModel,
-                                source = activeTokens,
-                                locale = locale,
-                                onChooseLocale = chooseLocale,
-                                themeMode = themeMode,
-                                onChooseTheme = chooseTheme,
-                                onDemoSignIn = demoTokens?.let { demo ->
-                                    {
-                                        usingDemoAccount = true
-                                        idTokens = demo
-                                        accountViewModel.signIn(demo)
+                SentriTheme(
+                    darkTheme = darkTheme,
+                    highContrast = highContrast,
+                    textSize = textSize
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        BrowseScreen(
+                            state = state,
+                            actions = viewModel,
+                            demoData = AppData.isDemo,
+                            account = {
+                                AccountScreen(
+                                    state = account,
+                                    actions = accountViewModel,
+                                    source = activeTokens,
+                                    locale = locale,
+                                    onChooseLocale = chooseLocale,
+                                    themeMode = themeMode,
+                                    onChooseTheme = chooseTheme,
+                                    textSize = textSize,
+                                    onChooseTextSize = chooseTextSize,
+                                    highContrast = highContrast,
+                                    onToggleHighContrast = toggleHighContrast,
+                                    onDemoSignIn = demoTokens?.let { demo ->
+                                        {
+                                            usingDemoAccount = true
+                                            idTokens = demo
+                                            accountViewModel.signIn(demo)
+                                        }
                                     }
-                                }
-                            )
-                        },
-                        reporting = Reporting(account.reportAccess(), responses) { id, kind ->
-                            accountViewModel.respond(activeTokens, id, kind)
-                        },
-                        saved = { onOpenAccount ->
-                            FavoritesScreen(
-                                account = account,
-                                favorites = favorites,
-                                error = favoriteError,
-                                routes = loadedRoutes,
-                                stopNames = state.knownStopNames,
-                                stopRoutes = state.knownStopRoutes,
-                                onOpenRoute = { route -> viewModel.openRoute(route) },
-                                onRemove = { uuid ->
-                                    accountViewModel.removeFavorite(activeTokens, uuid)
-                                },
-                                onRetry = { accountViewModel.loadFavorites(activeTokens) },
-                                onOpenAccount = onOpenAccount
-                            )
-                        },
-                        favorites = favoriteActions,
-                        report = { onOpenAccount, onDone ->
-                            ReportScreen(
-                                state = reportState,
-                                access = account.reportAccess(),
-                                actions = reportViewModel,
-                                onOpenAccount = onOpenAccount,
-                                onDone = onDone,
-                                routes = loadedRoutes,
-                                onChangeRoute = { chosen ->
-                                    viewModel.openRoute(chosen)
-                                    reportViewModel.open(
-                                        route = chosen,
-                                        stops = emptyList(),
-                                        fares = emptyList()
-                                    )
-                                }
-                            )
-                        },
-                        reportOpen = reportState.route != null,
-                        onOpenReport = {
-                            val selected = state.selected ?: return@BrowseScreen
-                            reportViewModel.open(
-                                route = selected,
-                                stops = (state.stops as? Loadable.Loaded)?.items.orEmpty(),
-                                fares = (state.fares as? Loadable.Loaded)?.items.orEmpty()
-                            )
-                        },
-                        onOpenFareReport = { origin, destination ->
-                            val selected = state.selected ?: return@BrowseScreen
-                            reportViewModel.open(
-                                route = selected,
-                                stops = (state.stops as? Loadable.Loaded)?.items.orEmpty(),
-                                fares = (state.fares as? Loadable.Loaded)?.items.orEmpty(),
-                                initialType = ReportType.FARE,
-                                initialOrigin = origin,
-                                initialDestination = destination
-                            )
-                        },
-                        onCloseReport = reportViewModel::close
-                    )
+                                )
+                            },
+                            reporting = Reporting(account.reportAccess(), responses) { id, kind ->
+                                accountViewModel.respond(activeTokens, id, kind)
+                            },
+                            saved = { onOpenAccount ->
+                                FavoritesScreen(
+                                    account = account,
+                                    favorites = favorites,
+                                    error = favoriteError,
+                                    routes = loadedRoutes,
+                                    stopNames = state.knownStopNames,
+                                    stopRoutes = state.knownStopRoutes,
+                                    routeSummaries = state.routeSummaries,
+                                    onOpenRoute = { route -> viewModel.openRoute(route) },
+                                    onRemove = { uuid ->
+                                        accountViewModel.removeFavorite(activeTokens, uuid)
+                                    },
+                                    onRetry = { accountViewModel.loadFavorites(activeTokens) },
+                                    onOpenAccount = onOpenAccount
+                                )
+                            },
+                            favorites = favoriteActions,
+                            report = { onOpenAccount, onDone ->
+                                ReportScreen(
+                                    state = reportState,
+                                    access = account.reportAccess(),
+                                    actions = reportViewModel,
+                                    onOpenAccount = onOpenAccount,
+                                    onDone = onDone,
+                                    routes = loadedRoutes,
+                                    onChangeRoute = { chosen ->
+                                        viewModel.openRoute(chosen)
+                                        reportViewModel.open(
+                                            route = chosen,
+                                            stops = emptyList(),
+                                            fares = emptyList(),
+                                            initialType = reportState.type
+                                        )
+                                    }
+                                )
+                            },
+                            reportOpen = reportState.route != null,
+                            onOpenReport = {
+                                val selected = state.selected ?: return@BrowseScreen
+                                reportViewModel.open(
+                                    route = selected,
+                                    stops = (state.stops as? Loadable.Loaded)?.items.orEmpty(),
+                                    fares = (state.fares as? Loadable.Loaded)?.items.orEmpty()
+                                )
+                            },
+                            onOpenFareReport = { origin, destination ->
+                                val selected = state.selected ?: return@BrowseScreen
+                                reportViewModel.open(
+                                    route = selected,
+                                    stops = (state.stops as? Loadable.Loaded)?.items.orEmpty(),
+                                    fares = (state.fares as? Loadable.Loaded)?.items.orEmpty(),
+                                    initialType = ReportType.FARE,
+                                    initialOrigin = origin,
+                                    initialDestination = destination
+                                )
+                            },
+                            onCloseReport = reportViewModel::close
+                        )
+
+                        SentriSplashOverlay(visible = showSplash) { showSplash = false }
+                    }
                 }
             }
         }
@@ -263,5 +303,7 @@ class MainActivity : ComponentActivity() {
         const val PREFS_NAME = "sentri_ui_prefs"
         const val KEY_LOCALE = "locale"
         const val KEY_THEME = "theme"
+        const val KEY_TEXT_SIZE = "text_size"
+        const val KEY_HIGH_CONTRAST = "high_contrast"
     }
 }

@@ -54,6 +54,7 @@ class ReportingTest {
             override fun refreshLive() {}
             override fun chooseBoarding(stop: Stop) {}
             override fun chooseAlighting(stop: Stop) {}
+            override fun swapFareDirection() {}
         }
     }
 

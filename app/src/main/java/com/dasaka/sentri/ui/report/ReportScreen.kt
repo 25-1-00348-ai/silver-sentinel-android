@@ -9,18 +9,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -34,11 +39,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dasaka.sentri.R
 import com.dasaka.sentri.data.FareClass
@@ -52,6 +59,7 @@ import com.dasaka.sentri.ui.browse.Loadable
 import com.dasaka.sentri.ui.browse.LoadingBlock
 import com.dasaka.sentri.ui.browse.Trip
 import com.dasaka.sentri.ui.browse.trip
+import com.dasaka.sentri.ui.theme.SentriThemeDefaults
 
 const val REPORT_STOP_TAG = "report_stop"
 const val REPORT_FARE_FROM_TAG = "report_fare_from"
@@ -110,7 +118,11 @@ fun ReportScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Pre-filled route context, with optional switcher when multiple corridor routes exist.
-        Card(Modifier.fillMaxWidth()) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = SentriThemeDefaults.cardBorder(),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -185,7 +197,11 @@ fun ReportScreen(
                                 FilterChip(
                                     selected = state.busType?.uuid == busType.uuid,
                                     onClick = { actions.chooseBusType(busType) },
-                                    label = { Text(busType.name) }
+                                    label = { Text(busType.name) },
+                                    colors = SentriThemeDefaults.chipColors(),
+                                    border = SentriThemeDefaults.chipBorder(
+                                        selected = state.busType?.uuid == busType.uuid
+                                    )
                                 )
                             }
                         }
@@ -207,7 +223,9 @@ fun ReportScreen(
                     FilterChip(
                         selected = state.type == reportType,
                         onClick = { actions.chooseType(reportType) },
-                        label = { Text(stringResource(label)) }
+                        label = { Text(stringResource(label)) },
+                        colors = SentriThemeDefaults.chipColors(),
+                        border = SentriThemeDefaults.chipBorder(selected = state.type == reportType)
                     )
                 }
             }
@@ -236,7 +254,11 @@ fun ReportScreen(
                             FilterChip(
                                 selected = state.arrivalValue == value,
                                 onClick = { actions.chooseArrival(value) },
-                                label = { Text(stringResource(label)) }
+                                label = { Text(stringResource(label)) },
+                                colors = SentriThemeDefaults.chipColors(),
+                                border = SentriThemeDefaults.chipBorder(
+                                    selected = state.arrivalValue == value
+                                )
                             )
                         }
                     }
@@ -265,7 +287,11 @@ fun ReportScreen(
                             FilterChip(
                                 selected = state.occupancyValue == value,
                                 onClick = { actions.chooseOccupancy(value) },
-                                label = { Text(stringResource(label)) }
+                                label = { Text(stringResource(label)) },
+                                colors = SentriThemeDefaults.chipColors(),
+                                border = SentriThemeDefaults.chipBorder(
+                                    selected = state.occupancyValue == value
+                                )
                             )
                         }
                     }
@@ -307,12 +333,20 @@ fun ReportScreen(
                         FilterChip(
                             selected = state.fareClass == FareClass.REGULAR,
                             onClick = { actions.chooseFareClass(FareClass.REGULAR) },
-                            label = { Text(stringResource(R.string.report_fare_regular)) }
+                            label = { Text(stringResource(R.string.report_fare_regular)) },
+                            colors = SentriThemeDefaults.chipColors(),
+                            border = SentriThemeDefaults.chipBorder(
+                                selected = state.fareClass == FareClass.REGULAR
+                            )
                         )
                         FilterChip(
                             selected = state.fareClass == FareClass.DISCOUNTED,
                             onClick = { actions.chooseFareClass(FareClass.DISCOUNTED) },
-                            label = { Text(stringResource(R.string.report_fare_discounted)) }
+                            label = { Text(stringResource(R.string.report_fare_discounted)) },
+                            colors = SentriThemeDefaults.chipColors(),
+                            border = SentriThemeDefaults.chipBorder(
+                                selected = state.fareClass == FareClass.DISCOUNTED
+                            )
                         )
                     }
                 }
@@ -328,7 +362,11 @@ fun ReportScreen(
                             FilterChip(
                                 selected = state.farePesos == pesos,
                                 onClick = { actions.chooseFarePesos(pesos) },
-                                label = { Text(stringResource(R.string.report_peso_chip, pesos)) }
+                                label = { Text(stringResource(R.string.report_peso_chip, pesos)) },
+                                colors = SentriThemeDefaults.chipColors(),
+                                border = SentriThemeDefaults.chipBorder(
+                                    selected = state.farePesos == pesos
+                                )
                             )
                         }
                     }
@@ -540,16 +578,37 @@ private fun StopSelector(
         OutlinedButton(
             onClick = { open = true },
             enabled = stops.isNotEmpty(),
+            shape = MaterialTheme.shapes.small,
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = SentriThemeDefaults.colors.chipFill,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            ),
+            border = SentriThemeDefaults.buttonBorder(enabled = stops.isNotEmpty()),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
             modifier = Modifier
                 .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
                 .testTag(tag)
         ) {
-            Text(
-                stringResource(
-                    label,
-                    chosen?.name ?: stringResource(R.string.choose_stop)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    stringResource(
+                        label,
+                        chosen?.name ?: stringResource(R.string.choose_stop)
+                    ),
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.weight(1f)
                 )
-            )
+                Icon(
+                    painterResource(R.drawable.ic_dropdown),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             stops.forEach { stop ->

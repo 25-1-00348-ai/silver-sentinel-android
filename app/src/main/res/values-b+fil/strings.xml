@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">Sentri</string>
+    <string name="splash_tagline">Tagasubaybay ng bus sa Ormoc–Baybay</string>
     <string name="route_direction">%1$s patungong %2$s</string>
     <string name="back">Bumalik</string>
     <string name="retry">Subukan muli</string>
@@ -19,6 +20,7 @@
     <string name="day_saturday">Sabado</string>
     <string name="day_sunday_holiday">Linggo o pista opisyal</string>
     <string name="fare_title">Suriin ang pamasahe</string>
+    <string name="fare_swap_direction">Baligtarin ang direksyon</string>
     <string name="boarding">Sasakay sa: %1$s</string>
     <string name="alighting">Bababa sa: %1$s</string>
     <string name="choose_stop">pumili ng hintuan</string>
@@ -40,10 +42,8 @@
     <string name="live_next_scheduled">Susunod na nakalistang pag-alis: %1$s</string>
     <string name="live_next_scheduled_bus">Susunod na nakalistang pag-alis: %1$s (%2$s)</string>
     <string name="live_view_schedules">Tingnan ang iskedyul</string>
-    <string name="respond_still_true_prompt">Totoo pa ba ito?</string>
     <string name="respond_still_true">Totoo pa</string>
     <string name="respond_wrong">Mali</string>
-    <string name="respond_flag">I-flag</string>
     <string name="respond_still_true_for">Totoo pa: %1$s</string>
     <string name="respond_wrong_for">Mali: %1$s</string>
     <string name="respond_flag_for">I-flag: %1$s</string>
@@ -92,7 +92,7 @@
     <string name="legal_terms">Mga Tuntunin ng Paggamit</string>
     <string name="legal_cookies">Abiso sa Cookie</string>
     <string name="legal_data_deletion">Impormasyon sa Pagbura ng Datos</string>
-    <string name="language_title">Wika (Mga label ng UI)</string>
+    <string name="language_title">Wika</string>
     <string name="language_note">Pinapalitan ang mga label ng app sa English, Filipino at Bisaya.</string>
     <string name="language_en">English</string>
     <string name="language_fil">Filipino</string>
@@ -102,9 +102,20 @@
     <string name="theme_system">Sistema</string>
     <string name="theme_light">Maliwanag</string>
     <string name="theme_dark">Madilim</string>
-    <string name="demo_banner">Demo data. Hindi totoong oras o pamasahe.</string>
+    <string name="display_title">Display</string>
+    <string name="display_text_size">Laki ng teksto</string>
+    <string name="text_size_default">Default</string>
+    <string name="text_size_large">Malaki</string>
+    <string name="text_size_extra_large">Pinakamalaki</string>
+    <string name="display_preview_label">Preview</string>
+    <string name="display_preview_sample">Ormoc patungong Baybay · Susunod 6:00 AM</string>
+    <string name="display_high_contrast">Mataas na contrast</string>
+    <string name="display_high_contrast_note">Mas malinaw na hangganan at 7:1 contrast sa Maliwanag at Madilim na tema.</string>
+    <string name="demo_banner">Demo data · Hindi totoong oras o pamasahe</string>
     <string name="home_heading">Saan ka pupunta?</string>
     <string name="home_subheading">Mga bus sa pagitan ng Ormoc at Baybay</string>
+    <string name="route_card_next_bus">Susunod %1$s</string>
+    <string name="route_card_from_fare">Mula ₱%1$s</string>
     <string name="tab_live">Live</string>
     <string name="tab_times">Iskedyul</string>
     <string name="tab_fare">Pamasahe</string>
@@ -112,6 +123,11 @@
     <string name="next_departure">Susunod na iskedyul: %1$s</string>
     <string name="next_departure_none">Wala nang nakalistang pag-alis ngayong araw.</string>
     <string name="next_departure_note">Mula sa nakalistang iskedyul, hindi live na ulat.</string>
+    <string name="departures_past">Umalis na</string>
+    <string name="countdown_now">Ngayon</string>
+    <string name="countdown_min">sa %1$d min</string>
+    <string name="countdown_hr">sa %1$d oras</string>
+    <string name="countdown_hr_min">sa %1$d oras %2$d min</string>
     <string name="live_title">Live na impormasyon</string>
     <string name="live_note">Mga ulat mula sa ibang pasahero. Kusang nag-a-update kada 45 segundo habang bukas ang pahinang ito.</string>
     <string name="live_empty">Wala pang ulat mula sa mga pasahero ngayon. Tingnan ang nakalistang iskedyul sa tab na Iskedyul.</string>
@@ -119,7 +135,7 @@
     <string name="live_reported">Iniulat %1$s</string>
     <string name="live_verified">Beripikado</string>
     <string name="live_unconfirmed">Hindi pa kumpirmado</string>
-    <string name="live_stale">Luma na</string>
+    <string name="live_stale_short">Luma · %1$s</string>
     <string name="live_stale_note">Luma na. Tingnan ang nakalistang oras sa tab na Iskedyul.</string>
     <string name="live_arrived_now">Dumating na ang bus</string>
     <string name="live_delayed">Naantala ang bus</string>
@@ -133,7 +149,9 @@
     <string name="age_days">%1$d araw ang nakalipas</string>
     <string name="saved_heading">Mga naka-save na paborito</string>
     <string name="saved_sign_in_body">Mag-sign in sa tab na Account upang mag-save ng mga paboritong ruta at hintuan.</string>
-    <string name="saved_empty">Wala pang naka-save na ruta o hintuan. Buksan ang isang ruta at pindutin ang bookmark upang i-save ito.</string>
+    <string name="saved_empty_title">I-save ang iyong mga ruta at hintuan</string>
+    <string name="saved_empty">Wala pang naka-save na ruta o hintuan.</string>
+    <string name="saved_empty_steps">Buksan ang kahit anong ruta at pindutin ang bookmark sa itaas, o buksan ang tab na Mga Hintuan para i-save ang iyong sakayan.</string>
     <string name="saved_routes_heading">Mga Ruta</string>
     <string name="saved_stops_heading">Mga Hintuan</string>
     <string name="saved_unknown_route">Naka-save na ruta</string>

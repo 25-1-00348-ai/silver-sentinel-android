@@ -17,7 +17,9 @@ import com.dasaka.sentri.ui.account.AccountScreen
 import com.dasaka.sentri.ui.account.PRIVACY_NOTICE_VERSION
 import com.dasaka.sentri.ui.account.SignInError
 import com.dasaka.sentri.ui.account.SignInProblem
+import com.dasaka.sentri.ui.theme.TextSizeOption
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -103,7 +105,7 @@ class AccountScreenTest {
 
         compose.onNodeWithText("Privacy notice accepted.").assertIsDisplayed()
         compose.onNodeWithText("I accept").assertDoesNotExist()
-        compose.onNodeWithText("Sign out").performClick()
+        compose.onNodeWithText("Sign out").performScrollTo().performClick()
 
         assertEquals(listOf("signOut"), actions.calls)
     }
@@ -160,5 +162,29 @@ class AccountScreenTest {
         compose.onNodeWithText("Terms of Use").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Cookie Notice").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Data Deletion Info").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun displayCardLetsRiderAdjustTextSizeAndHighContrast() {
+        var chosenSize = TextSizeOption.DEFAULT
+        var highContrast = false
+        compose.setContent {
+            AccountScreen(
+                state = Account.SignedOut(),
+                actions = actions,
+                source = unused,
+                textSize = chosenSize,
+                onChooseTextSize = { chosenSize = it },
+                highContrast = highContrast,
+                onToggleHighContrast = { highContrast = it }
+            )
+        }
+
+        compose.onNodeWithText("Display").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Large").performScrollTo().performClick()
+        assertEquals(TextSizeOption.LARGE, chosenSize)
+
+        compose.onNodeWithText("High contrast").performScrollTo().performClick()
+        assertTrue(highContrast)
     }
 }
