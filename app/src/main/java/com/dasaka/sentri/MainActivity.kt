@@ -42,8 +42,8 @@ import com.dasaka.sentri.ui.report.ReportScreen
 import com.dasaka.sentri.ui.report.ReportViewModel
 import com.dasaka.sentri.ui.theme.AppLocale
 import com.dasaka.sentri.ui.theme.LocalizedApp
-import com.dasaka.sentri.ui.theme.SentriSplashOverlay
 import com.dasaka.sentri.ui.theme.SentriTheme
+import com.dasaka.sentri.ui.theme.SentriWelcomeGate
 import com.dasaka.sentri.ui.theme.TextSizeOption
 import com.dasaka.sentri.ui.theme.ThemeMode
 import com.dasaka.sentri.ui.theme.isDark
@@ -104,7 +104,7 @@ class MainActivity : ComponentActivity() {
             var themeMode by rememberSaveable { mutableStateOf(savedTheme) }
             var textSize by rememberSaveable { mutableStateOf(savedTextSize) }
             var highContrast by rememberSaveable { mutableStateOf(savedHighContrast) }
-            var showSplash by rememberSaveable { mutableStateOf(true) }
+            var showWelcome by rememberSaveable { mutableStateOf(true) }
             var usingDemoAccount by rememberSaveable { mutableStateOf(false) }
             val activeTokens: IdTokenSource =
                 if (usingDemoAccount && demoTokens != null) demoTokens else tokens
@@ -126,14 +126,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Top bar uses dark teal in light mode and bright mint in dark mode, so status bar
-            // icons stay readable on both; navigation bar follows the bottom bar surface.
+            // Match system bar icons to the midnight-teal dark canvas or deep-teal light canvas.
             DisposableEffect(darkTheme) {
                 enableEdgeToEdge(
                     statusBarStyle = if (darkTheme) {
-                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                    } else {
                         SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                     },
                     navigationBarStyle = if (darkTheme) {
                         SystemBarStyle.dark(Color.TRANSPARENT)
@@ -289,10 +288,31 @@ class MainActivity : ComponentActivity() {
                                     initialDestination = destination
                                 )
                             },
-                            onCloseReport = reportViewModel::close
+                            onCloseReport = {
+                                reportViewModel.close()
+                                viewModel.refreshLive()
+                                viewModel.loadRouteSummaries()
+                            }
                         )
 
-                        SentriSplashOverlay(visible = showSplash) { showSplash = false }
+                        SentriWelcomeGate(
+                            visible = showWelcome,
+                            account = account,
+                            onGoogleSignIn = {
+                                usingDemoAccount = false
+                                idTokens = tokens
+                                accountViewModel.signIn(tokens)
+                            },
+                            onContinueGuest = { showWelcome = false },
+                            onDemoSignIn = demoTokens?.let { demo ->
+                                {
+                                    usingDemoAccount = true
+                                    idTokens = demo
+                                    accountViewModel.signIn(demo)
+                                }
+                            },
+                            onDismiss = { showWelcome = false }
+                        )
                     }
                 }
             }

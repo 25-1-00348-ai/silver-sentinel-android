@@ -215,4 +215,16 @@
     <string name="about_later_title">Privacy ug sakop</string>
     <string name="about_later">Kausa lang susihon ang lokasyon kada report ug dili tipigan. Mga ruta lang sa Ormoc–Baybay ang sakop sa MVP.</string>
     <string name="about_version">Bersyon %1$s</string>
+    <string name="welcome_corridor_tag">ORMOC ↔ BAYBAY</string>
+    <string name="welcome_headline_top">Imong Ruta.</string>
+    <string name="welcome_headline_accent">Live ug Sakto sa Oras.</string>
+    <string name="welcome_pulse_label">LIVE NGA KORIDOR</string>
+    <string name="welcome_start_riding">Sugdi ang Biyahe</string>
+    <string name="welcome_start_sub">Tan-awa ang live nga oras ug plete</string>
+    <string name="welcome_auth_title">Unsaon nimo paggamit ang Sentri?</string>
+    <string name="welcome_auth_body">Pag-sign in gamit ang Google aron makapadala og live nga report ug maka-save og ruta, o padayon isip bisita aron makatan-aw dayon.</string>
+    <string name="welcome_continue_guest">Padayon isip Bisita</string>
+    <string name="route_from_label">Gikan</string>
+    <string name="route_to_label">Padulong</string>
+    <string name="route_view_live">Tan-awa</string>
 </resources>

@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,12 +18,14 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -52,7 +56,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -147,51 +155,50 @@ fun BrowseScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         if (!showReport && selected == null && page == Page.Home) {
-                            SentriLogoBadge(size = 30.dp)
+                            SentriLogoBadge(size = 34.dp)
                         }
-                        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            title,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 },
                 navigationIcon = {
                     if (showReport) {
-                        IconButton(onClick = { onCloseReport?.invoke() }) {
-                            Icon(
-                                painterResource(R.drawable.ic_back),
-                                contentDescription = stringResource(R.string.back)
-                            )
-                        }
+                        TopBarCircleAction(
+                            iconRes = R.drawable.ic_back,
+                            contentDescription = stringResource(R.string.back),
+                            onClick = { onCloseReport?.invoke() }
+                        )
                     } else if (selected != null) {
-                        IconButton(onClick = actions::closeRoute) {
-                            Icon(
-                                painterResource(R.drawable.ic_back),
-                                contentDescription = stringResource(R.string.back)
-                            )
-                        }
+                        TopBarCircleAction(
+                            iconRes = R.drawable.ic_back,
+                            contentDescription = stringResource(R.string.back),
+                            onClick = actions::closeRoute
+                        )
                     }
                 },
                 actions = {
                     if (!showReport && selected != null && favorites != null && favorites.signedIn) {
                         val isSaved = favorites.isRouteSaved(selected.uuid)
-                        IconButton(onClick = { favorites.onToggleRoute(selected.uuid) }) {
-                            Icon(
-                                painterResource(
-                                    if (isSaved) R.drawable.ic_bookmark
-                                    else R.drawable.ic_bookmark_outline
-                                ),
-                                contentDescription = stringResource(
-                                    if (isSaved) R.string.saved_remove_for
-                                    else R.string.saved_add_for,
-                                    selected.name
-                                )
-                            )
-                        }
+                        TopBarCircleAction(
+                            iconRes = if (isSaved) R.drawable.ic_bookmark else R.drawable.ic_bookmark_outline,
+                            contentDescription = stringResource(
+                                if (isSaved) R.string.saved_remove_for else R.string.saved_add_for,
+                                selected.name
+                            ),
+                            highlighted = isSaved,
+                            onClick = { favorites.onToggleRoute(selected.uuid) }
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary,
-                    actionIconContentColor = MaterialTheme.colorScheme.onPrimary
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+                    actionIconContentColor = MaterialTheme.colorScheme.primary
                 )
             )
         },
@@ -221,6 +228,8 @@ fun BrowseScreen(
                 showReport -> report.invoke(openAccount) {
                     onCloseReport?.invoke()
                     actions.loadLive()
+                    actions.loadFares()
+                    actions.loadRouteSummaries()
                 }
                 selected != null -> RouteDetail(
                     route = selected,
@@ -268,30 +277,30 @@ private fun FloatingBottomBar(
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(30.dp),
             color = ext.glassSurface,
             border = BorderStroke(ext.borderWidth, ext.glassBorder),
-            shadowElevation = if (ext.highContrast) 0.dp else 8.dp,
+            shadowElevation = if (ext.highContrast) 0.dp else 10.dp,
             tonalElevation = if (ext.highContrast) 0.dp else 2.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items.forEach { (target, labelRes, iconRes) ->
                     val isSelected = page == target
                     val pillColor by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary
                         else Color.Transparent,
                         animationSpec = tween(180),
                         label = "navPill"
                     )
                     val contentColor by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                         animationSpec = tween(180),
                         label = "navContent"
@@ -299,19 +308,19 @@ private fun FloatingBottomBar(
                     val label = stringResource(labelRes)
                     Surface(
                         color = pillColor,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(24.dp),
                         border = if (isSelected && ext.highContrast) {
-                            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                            BorderStroke(2.dp, MaterialTheme.colorScheme.outline)
                         } else null,
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(24.dp))
                             .semantics { selected = isSelected }
                             .clickable(role = Role.Tab) { onChoose(target) }
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 7.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
@@ -324,7 +333,7 @@ private fun FloatingBottomBar(
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
                                 color = contentColor,
                                 textAlign = TextAlign.Center,
                                 maxLines = 2,
@@ -334,6 +343,38 @@ private fun FloatingBottomBar(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TopBarCircleAction(
+    iconRes: Int,
+    contentDescription: String,
+    highlighted: Boolean = false,
+    onClick: () -> Unit
+) {
+    val ext = SentriThemeDefaults.colors
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = CircleShape,
+        color = if (highlighted) scheme.primaryContainer else scheme.surfaceVariant,
+        border = BorderStroke(
+            width = ext.borderWidth,
+            color = if (highlighted) ext.accent else scheme.outlineVariant
+        ),
+        modifier = Modifier.padding(horizontal = 4.dp)
+    ) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+        ) {
+            Icon(
+                painterResource(iconRes),
+                contentDescription = contentDescription,
+                tint = if (highlighted) ext.accent else scheme.onSurface,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }
@@ -506,48 +547,128 @@ private fun RouteCard(
     onOpen: () -> Unit
 ) {
     val ext = SentriThemeDefaults.colors
+    val scheme = MaterialTheme.colorScheme
     Card(
         onClick = onOpen,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = scheme.surface),
         border = SentriThemeDefaults.cardBorder(),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (ext.highContrast) 0.dp else 2.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (ext.highContrast) 0.dp else 3.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    route.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = scheme.primary,
+                    contentColor = scheme.onPrimary
+                ) {
                     Text(
-                        route.name,
-                        style = MaterialTheme.typography.titleMedium,
+                        stringResource(R.string.route_view_live),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            // From -> curved dashed bus line -> To (inspired by dark journey card)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.route_from_label),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                    Text(
+                        route.originName,
+                        style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold
                     )
-                    val direction = stringResource(
-                        R.string.route_direction,
-                        route.originName,
-                        route.destinationName
+                }
+                Column(
+                    Modifier.weight(1f),
+                    horizontalAlignment = Alignment.End
+                ) {
+                    Text(
+                        stringResource(R.string.route_to_label),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant
                     )
-                    if (direction != route.name) {
-                        Text(direction, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        route.destinationName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.End
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val midY = size.height * 0.5f
+                    val path = Path().apply {
+                        moveTo(14.dp.toPx(), midY)
+                        cubicTo(
+                            size.width * 0.30f, midY + 12.dp.toPx(),
+                            size.width * 0.70f, midY - 12.dp.toPx(),
+                            size.width - 14.dp.toPx(), midY
+                        )
+                    }
+                    drawPath(
+                        path = path,
+                        color = scheme.primary.copy(alpha = if (ext.highContrast) 1f else 0.7f),
+                        style = Stroke(
+                            width = 2.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
+                        )
+                    )
+                    drawCircle(scheme.primary, radius = 5.dp.toPx(), center = Offset(10.dp.toPx(), midY))
+                    drawCircle(scheme.surface, radius = 2.dp.toPx(), center = Offset(10.dp.toPx(), midY))
+                    drawCircle(ext.accent, radius = 5.dp.toPx(), center = Offset(size.width - 10.dp.toPx(), midY))
+                    drawCircle(scheme.surface, radius = 2.dp.toPx(), center = Offset(size.width - 10.dp.toPx(), midY))
+                }
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = scheme.primaryContainer,
+                    border = BorderStroke(1.dp, scheme.primary),
+                    modifier = Modifier.size(26.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(4.dp)) {
+                        Image(
+                            painterResource(R.drawable.ic_sentri_logo),
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                 }
-                Icon(
-                    painterResource(R.drawable.ic_chevron),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
             }
 
             if (summary != null) {
                 val nextDep = nextDeparture(summary.departures, nowTime)
                 val hasMeta = nextDep != null || summary.startingFare != null || summary.latestLive != null
                 if (hasMeta) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    HorizontalDivider(color = scheme.outlineVariant)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -559,9 +680,9 @@ private fun RouteCard(
                                     R.string.route_card_next_bus,
                                     timeLabel(nextDep.time)
                                 ),
-                                containerColor = ext.chipFill,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                iconTint = MaterialTheme.colorScheme.primary
+                                containerColor = ext.warningContainer,
+                                contentColor = ext.onWarningContainer,
+                                iconTint = ext.warning
                             )
                         }
                         if (summary.startingFare != null) {
@@ -572,8 +693,8 @@ private fun RouteCard(
                                     summary.startingFare
                                 ),
                                 containerColor = ext.chipFill,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                iconTint = MaterialTheme.colorScheme.primary
+                                contentColor = scheme.onSurface,
+                                iconTint = scheme.primary
                             )
                         }
                         summary.latestLive?.let { live ->
@@ -687,6 +808,7 @@ private fun SearchBar(state: BrowseState, actions: BrowseActions) {
         onValueChange = actions::changeQuery,
         label = { Text(stringResource(R.string.search_label)) },
         singleLine = true,
+        shape = RoundedCornerShape(28.dp),
         leadingIcon = {
             IconButton(onClick = search) {
                 Icon(

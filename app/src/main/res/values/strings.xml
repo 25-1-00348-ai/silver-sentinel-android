@@ -215,4 +215,16 @@
     <string name="about_later_title">Privacy and scope</string>
     <string name="about_later">Location is checked once per report and never stored. Only Ormoc–Baybay corridor bus routes are supported in the MVP.</string>
     <string name="about_version">Version %1$s</string>
+    <string name="welcome_corridor_tag">ORMOC ↔ BAYBAY</string>
+    <string name="welcome_headline_top">Your Corridor.</string>
+    <string name="welcome_headline_accent">Live &amp; On Time.</string>
+    <string name="welcome_pulse_label">LIVE CORRIDOR PULSE</string>
+    <string name="welcome_start_riding">Start Riding</string>
+    <string name="welcome_start_sub">Browse live times &amp; fares</string>
+    <string name="welcome_auth_title">How would you like to ride?</string>
+    <string name="welcome_auth_body">Sign in with Google to post live bus updates and save routes, or continue as a guest to browse right away.</string>
+    <string name="welcome_continue_guest">Continue as Guest</string>
+    <string name="route_from_label">From</string>
+    <string name="route_to_label">To</string>
+    <string name="route_view_live">View live</string>
 </resources>
