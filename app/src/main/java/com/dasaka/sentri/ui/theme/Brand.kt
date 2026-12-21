@@ -6,9 +6,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,17 +22,22 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -55,6 +62,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,9 +78,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import kotlinx.coroutines.delay
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -80,12 +90,17 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import com.dasaka.sentri.R
 import com.dasaka.sentri.ui.account.Account
 import com.dasaka.sentri.ui.account.SignInError
 import com.dasaka.sentri.ui.account.SignInProblem
+import com.dasaka.sentri.ui.account.needsNotice
 
 /** Consistent Sentri bus + signal orb emblem used across welcome, top bar, and account headers. */
 @Composable
@@ -113,13 +128,14 @@ fun SentriLogoBadge(
     }
 }
 
-private enum class WelcomeStep { INTRO, START, CHOOSE_ACCESS }
+private enum class WelcomeStep { INTRO, START, CHOOSE_ACCESS, VERIFIED }
 
 /**
  * Full-screen Midnight-Teal launch flow:
  * 1) Brief moving-bus intro animation (~1.35s) driving along the Ormoc–Baybay corridor.
  * 2) Editorial hero with the Sentri corridor pulse and "Start Riding" pill button.
  * 3) Guest / Google Sign-In (plus Demo Account when enabled in debug builds).
+ * 4) Post-sign-in verification confirmation (+ one-tap Privacy Notice acceptance if needed).
  */
 @Composable
 fun SentriWelcomeGate(
@@ -128,6 +144,8 @@ fun SentriWelcomeGate(
     onGoogleSignIn: () -> Unit,
     onContinueGuest: () -> Unit,
     onDemoSignIn: (() -> Unit)? = null,
+    onAcceptNotice: (() -> Unit)? = null,
+    demoData: Boolean = false,
     onDismiss: () -> Unit,
     skipIntro: Boolean = false
 ) {
@@ -135,10 +153,17 @@ fun SentriWelcomeGate(
         mutableStateOf(if (skipIntro) WelcomeStep.START else WelcomeStep.INTRO)
     }
 
-    // If sign-in completes from the auth step, smoothly enter the main app.
+    // Reset to Start Riding whenever the welcome gate is re-opened (e.g. after sign-out).
+    LaunchedEffect(visible) {
+        if (visible) {
+            step = if (skipIntro) WelcomeStep.START else WelcomeStep.INTRO
+        }
+    }
+
+    // Move to the Account Verified confirmation card as soon as Google/Demo sign-in succeeds.
     LaunchedEffect(visible, step, account) {
         if (visible && step == WelcomeStep.CHOOSE_ACCESS && account is Account.SignedIn) {
-            onDismiss()
+            step = WelcomeStep.VERIFIED
         }
     }
 
@@ -205,6 +230,7 @@ fun SentriWelcomeGate(
                     )
 
                     WelcomeStep.START -> WelcomeStartContent(
+                        demoData = demoData,
                         onStartRiding = {
                             if (account is Account.SignedIn) {
                                 onDismiss()
@@ -222,13 +248,21 @@ fun SentriWelcomeGate(
                             onContinueGuest()
                             onDismiss()
                         },
-                        onDemoSignIn = onDemoSignIn?.let { demo ->
-                            {
-                                demo()
-                                onDismiss()
-                            }
-                        }
+                        onDemoSignIn = onDemoSignIn,
                     )
+
+                    WelcomeStep.VERIFIED -> {
+                        val signedIn = account as? Account.SignedIn
+                        if (signedIn == null) {
+                            step = WelcomeStep.CHOOSE_ACCESS
+                        } else {
+                            WelcomeVerifiedContent(
+                                signedIn = signedIn,
+                                onAcceptNotice = onAcceptNotice,
+                                onContinue = onDismiss
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -427,7 +461,7 @@ private fun OpeningBusIntro(onFinished: () -> Unit) {
 }
 
 @Composable
-private fun WelcomeStartContent(onStartRiding: () -> Unit) {
+private fun WelcomeStartContent(demoData: Boolean, onStartRiding: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val ext = SentriThemeDefaults.colors
     Column(
@@ -487,66 +521,193 @@ private fun WelcomeStartContent(onStartRiding: () -> Unit) {
 
         CorridorHeroStage()
 
-        Spacer(Modifier.height(20.dp))
-
-        // Start Riding pill CTA inspired by the sleek capsule control
-        Surface(
-            onClick = onStartRiding,
-            shape = RoundedCornerShape(36.dp),
-            color = scheme.surfaceVariant,
-            border = BorderStroke(
-                width = ext.borderWidth,
-                color = if (ext.highContrast) scheme.outline else scheme.primary.copy(alpha = 0.45f)
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 64.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+        if (demoData) {
+            Spacer(Modifier.height(12.dp))
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = ext.warningContainer,
+                border = BorderStroke(ext.borderWidth, ext.warning.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.primary,
-                        modifier = Modifier.size(50.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_chevron),
-                                contentDescription = null,
-                                tint = scheme.onPrimary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                    Column {
-                        Text(
-                            text = stringResource(R.string.welcome_start_riding),
-                            color = scheme.onSurface,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = stringResource(R.string.welcome_start_sub),
-                            color = scheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_status_warn),
+                        contentDescription = null,
+                        tint = ext.warning,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.demo_banner),
+                        color = ext.onWarningContainer,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        // Swipeable (and tappable) Start Riding pill CTA
+        SwipeToStartPill(onStartRiding = onStartRiding)
+    }
+}
+
+/**
+ * Interactive slide-to-start pill: riders can drag the glowing teal orb left-to-right to enter,
+ * or tap anywhere on the pill for quick / TalkBack access.
+ */
+@Composable
+private fun SwipeToStartPill(onStartRiding: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val ext = SentriThemeDefaults.colors
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val dragOffset = remember { Animatable(0f) }
+    var triggered by remember { mutableStateOf(false) }
+
+    val trackShape = RoundedCornerShape(36.dp)
+    val thumbSize = 52.dp
+    val trackPadding = 7.dp
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(66.dp)
+            .clip(trackShape)
+            .background(scheme.surfaceVariant)
+            .border(
+                width = ext.borderWidth,
+                color = if (ext.highContrast) scheme.outline else scheme.primary.copy(alpha = 0.5f),
+                shape = trackShape
+            )
+            .clickable(role = Role.Button) {
+                if (!triggered) {
+                    triggered = true
+                    onStartRiding()
+                }
+            }
+    ) {
+        val maxDragPx = with(density) {
+            (maxWidth - thumbSize - trackPadding * 2).toPx().coerceAtLeast(1f)
+        }
+        val progress = (dragOffset.value / maxDragPx).coerceIn(0f, 1f)
+
+        // Glowing teal fill trail following the dragged orb
+        if (progress > 0.01f && !ext.highContrast) {
+            val fillWidth = with(density) {
+                (dragOffset.value + thumbSize.toPx() + trackPadding.toPx() * 2).toDp()
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(fillWidth)
+                    .clip(trackShape)
+                    .background(scheme.primary.copy(alpha = 0.22f + 0.18f * progress))
+            )
+        }
+
+        // Centered label + trailing chevrons fade smoothly as the orb slides across
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = thumbSize + trackPadding * 2 + 6.dp, end = 18.dp)
+                .alpha((1f - progress * 1.4f).coerceIn(0f, 1f)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.welcome_start_riding),
+                    color = scheme.onSurface,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Text(
+                    text = stringResource(R.string.welcome_start_sub),
+                    color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_chevron),
+                    contentDescription = null,
+                    tint = scheme.primary.copy(alpha = 0.45f),
+                    modifier = Modifier.size(16.dp)
+                )
                 Icon(
                     painter = painterResource(R.drawable.ic_chevron),
                     contentDescription = null,
                     tint = scheme.primary,
-                    modifier = Modifier.padding(end = 10.dp)
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        // Draggable glowing circular thumb orb
+        Surface(
+            shape = CircleShape,
+            color = scheme.primary,
+            shadowElevation = if (ext.highContrast) 0.dp else 6.dp,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = trackPadding)
+                .offset { IntOffset(dragOffset.value.roundToInt(), 0) }
+                .size(thumbSize)
+                .pointerInput(maxDragPx) {
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            if (triggered) return@detectHorizontalDragGestures
+                            val next = (dragOffset.value + dragAmount).coerceIn(0f, maxDragPx)
+                            scope.launch { dragOffset.snapTo(next) }
+                        },
+                        onDragEnd = {
+                            if (triggered) return@detectHorizontalDragGestures
+                            scope.launch {
+                                if (dragOffset.value >= maxDragPx * 0.6f) {
+                                    triggered = true
+                                    dragOffset.animateTo(
+                                        maxDragPx,
+                                        animationSpec = tween(140, easing = FastOutSlowInEasing)
+                                    )
+                                    onStartRiding()
+                                } else {
+                                    dragOffset.animateTo(
+                                        0f,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            stiffness = Spring.StiffnessMedium
+                                        )
+                                    )
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            if (triggered) return@detectHorizontalDragGestures
+                            scope.launch {
+                                dragOffset.animateTo(
+                                    0f,
+                                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
+                                )
+                            }
+                        }
+                    )
+                }
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_chevron),
+                    contentDescription = null,
+                    tint = scheme.onPrimary,
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
@@ -680,7 +841,9 @@ private fun WelcomeAccessContent(
 ) {
     val scheme = MaterialTheme.colorScheme
     val ext = SentriThemeDefaults.colors
-    val busy = account is Account.Checking || account is Account.SigningIn
+    val busy = account is Account.Checking ||
+        account is Account.SigningIn ||
+        account is Account.SigningOut
     val signInError: SignInError? = (account as? Account.SignedOut)?.error
 
     Column(
@@ -862,6 +1025,265 @@ private fun welcomeErrorText(error: SignInError): String = when (error.problem) 
     SignInProblem.SERVER -> error.message ?: stringResource(R.string.error_bad_reply)
     SignInProblem.NOT_CONFIGURED -> stringResource(R.string.sign_in_not_configured)
     SignInProblem.NO_GOOGLE_ACCOUNT -> stringResource(R.string.sign_in_no_account)
-    SignInProblem.GOOGLE_FAILED -> stringResource(R.string.sign_in_google_failed)
+    SignInProblem.GOOGLE_FAILED -> {
+        val base = stringResource(R.string.sign_in_google_failed)
+        error.message?.takeIf { it.isNotBlank() }?.let { "$base ($it)" } ?: base
+    }
     SignInProblem.SESSION_ENDED -> stringResource(R.string.sign_in_session_ended)
+}
+
+@Composable
+private fun WelcomeVerifiedContent(
+    signedIn: Account.SignedIn,
+    onAcceptNotice: (() -> Unit)?,
+    onContinue: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val ext = SentriThemeDefaults.colors
+    val needsNotice = signedIn.profile.needsNotice() && onAcceptNotice != null
+    var acceptedHere by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(acceptedHere, signedIn.busy, needsNotice, signedIn.error) {
+        if (acceptedHere && !signedIn.busy && !needsNotice && signedIn.error == null) {
+            onContinue()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SentriLogoBadge(size = 44.dp)
+        }
+
+        Card(
+            shape = RoundedCornerShape(26.dp),
+            colors = CardDefaults.cardColors(containerColor = scheme.surface),
+            border = SentriThemeDefaults.cardBorder(ext.success.copy(alpha = 0.55f)),
+            elevation = CardDefaults.cardElevation(defaultElevation = if (ext.highContrast) 0.dp else 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 20.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = ext.successContainer,
+                    border = BorderStroke(ext.borderWidth, ext.success),
+                    modifier = Modifier.size(52.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_status_ok),
+                            contentDescription = null,
+                            tint = ext.success,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.welcome_verified_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.semantics { heading() }
+                )
+                Text(
+                    text = signedIn.profile.displayName?.let {
+                        stringResource(R.string.account_hello, it)
+                    } ?: stringResource(R.string.account_hello_unnamed),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.primary
+                )
+                Text(
+                    text = stringResource(
+                        if (needsNotice) R.string.welcome_verified_notice_body
+                        else R.string.welcome_verified_body
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant
+                )
+
+                signedIn.error?.let { err ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = ext.dangerContainer,
+                        border = BorderStroke(ext.borderWidth, ext.danger)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_status_danger),
+                                contentDescription = null,
+                                tint = ext.danger,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = welcomeErrorText(err),
+                                color = ext.onDangerContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                if (signedIn.busy) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.5.dp,
+                            color = scheme.primary
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(stringResource(R.string.loading))
+                    }
+                } else if (needsNotice) {
+                    Button(
+                        onClick = {
+                            acceptedHere = true
+                            onAcceptNotice?.invoke()
+                        },
+                        shape = RoundedCornerShape(24.dp),
+                        contentPadding = PaddingValues(vertical = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.welcome_accept_and_enter),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onContinue,
+                        shape = RoundedCornerShape(24.dp),
+                        border = SentriThemeDefaults.buttonBorder(),
+                        contentPadding = PaddingValues(vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.welcome_continue_app),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = onContinue,
+                        shape = RoundedCornerShape(24.dp),
+                        contentPadding = PaddingValues(vertical = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.welcome_continue_app),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+/**
+ * Full-screen modal loading screen displayed during sensitive account actions
+ * (Sign in, Sign out, Delete account, and Privacy notice acceptance).
+ * Consumes pointer events so riders cannot accidentally double-tap behind it.
+ */
+@Composable
+fun ActionLoadingOverlay(
+    visible: Boolean,
+    message: String,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val ext = SentriThemeDefaults.colors
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(180)),
+        modifier = modifier.fillMaxSize()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(scheme.background.copy(alpha = if (ext.highContrast) 0.96f else 0.86f))
+                .pointerInput(Unit) {
+                    // Consume all touch events while the sensitive action is in flight.
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent()
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Card(
+                shape = RoundedCornerShape(26.dp),
+                colors = CardDefaults.cardColors(containerColor = scheme.surface),
+                border = SentriThemeDefaults.cardBorder(scheme.primary),
+                elevation = CardDefaults.cardElevation(defaultElevation = if (ext.highContrast) 0.dp else 10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 32.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    SentriLogoBadge(size = 52.dp)
+                    CircularProgressIndicator(
+                        color = scheme.primary,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(34.dp)
+                    )
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.account_loading_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
 }

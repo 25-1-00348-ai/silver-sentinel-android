@@ -92,7 +92,7 @@ fun FavoritesScreen(
             )
         }
         when (account) {
-            Account.Checking, Account.SigningIn -> item { LoadingBlock() }
+            Account.Checking, Account.SigningIn, Account.SigningOut -> item { LoadingBlock() }
             is Account.SignedOut -> item {
                 GateCard(
                     body = R.string.saved_sign_in_body,

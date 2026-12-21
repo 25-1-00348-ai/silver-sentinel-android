@@ -47,7 +47,9 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -121,10 +123,16 @@ fun BrowseScreen(
     onOpenReport: (() -> Unit)? = null,
     onOpenFareReport: ((origin: Stop?, destination: Stop?) -> Unit)? = null,
     onCloseReport: (() -> Unit)? = null,
-    nowMillis: () -> Long = System::currentTimeMillis
+    nowMillis: () -> Long = System::currentTimeMillis,
+    homeResetKey: Int = 0
 ) {
     val selected = state.selected
     var page by rememberSaveable { mutableStateOf(Page.Home) }
+    LaunchedEffect(homeResetKey) {
+        if (homeResetKey > 0) page = Page.Home
+    }
+    var initialRouteTab by rememberSaveable { mutableIntStateOf(0) }
+    var routeOpenSeq by rememberSaveable { mutableIntStateOf(0) }
     val showReport = reportOpen && report != null
     val openAccount = {
         onCloseReport?.invoke()
@@ -240,12 +248,19 @@ fun BrowseScreen(
                     reporting = reporting,
                     onReport = onOpenReport,
                     favorites = favorites,
-                    onReportFare = onOpenFareReport
+                    onReportFare = onOpenFareReport,
+                    initialTab = initialRouteTab,
+                    openKey = routeOpenSeq,
+                    demoData = demoData
                 )
                 page == Page.Saved && saved != null -> saved(openAccount)
                 page == Page.About -> AboutScreen()
                 page == Page.Account && account != null -> account()
-                else -> Home(state, actions, clock)
+                else -> Home(state, actions, clock) { route, tab ->
+                    initialRouteTab = tab
+                    routeOpenSeq++
+                    actions.openRoute(route)
+                }
             }
         }
     }
@@ -454,7 +469,8 @@ private fun OfflineBanner(updatedAtMillis: Long, nowMillis: Long) {
 private fun Home(
     state: BrowseState,
     actions: BrowseActions,
-    clock: () -> LocalDateTime
+    clock: () -> LocalDateTime,
+    onOpenRouteTab: (Route, Int) -> Unit
 ) {
     var manualRefresh by remember { mutableStateOf(false) }
     val pullState = rememberPullToRefreshState()
@@ -529,8 +545,10 @@ private fun Home(
                         RouteCard(
                             route = route,
                             summary = state.routeSummaries[route.uuid],
-                            nowTime = nowTime
-                        ) { actions.openRoute(route) }
+                            nowTime = nowTime,
+                            onOpen = { onOpenRouteTab(route, 0) },
+                            onOpenTab = { tab -> onOpenRouteTab(route, tab) }
+                        )
                     }
                 }
             }
@@ -544,7 +562,8 @@ private fun RouteCard(
     route: Route,
     summary: RouteSummary?,
     nowTime: java.time.LocalTime,
-    onOpen: () -> Unit
+    onOpen: () -> Unit,
+    onOpenTab: (Int) -> Unit
 ) {
     val ext = SentriThemeDefaults.colors
     val scheme = MaterialTheme.colorScheme
@@ -699,6 +718,39 @@ private fun RouteCard(
                         }
                         summary.latestLive?.let { live ->
                             LiveSummaryPill(live)
+                        }
+                    }
+                }
+            }
+
+            // Direct one-tap shortcuts to Times, Fare, and default Stops pages.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    1 to R.string.tab_times,
+                    2 to R.string.tab_fare,
+                    3 to R.string.tab_stops
+                ).forEach { (tabIndex, labelRes) ->
+                    Surface(
+                        onClick = { onOpenTab(tabIndex) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = ext.chipFill,
+                        contentColor = scheme.onSurface,
+                        border = BorderStroke(ext.borderWidth, scheme.outlineVariant),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
+                            Text(
+                                text = stringResource(labelRes),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }

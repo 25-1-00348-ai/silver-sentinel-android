@@ -111,7 +111,7 @@
     <string name="display_preview_sample">Ormoc to Baybay · Next bus 6:00 AM</string>
     <string name="display_high_contrast">High contrast</string>
     <string name="display_high_contrast_note">Stronger borders and 7:1 contrast in Light and Dark themes.</string>
-    <string name="demo_banner">Demo data · Not real times or fares</string>
+    <string name="demo_banner">Demo data · Sample times &amp; fares · Adding reports is currently unavailable</string>
     <string name="home_heading">Where are you going?</string>
     <string name="home_subheading">Buses between Ormoc and Baybay</string>
     <string name="route_card_next_bus">Next %1$s</string>
@@ -227,4 +227,20 @@
     <string name="route_from_label">From</string>
     <string name="route_to_label">To</string>
     <string name="route_view_live">View live</string>
+    <string name="welcome_verified_title">Account verified</string>
+    <string name="welcome_verified_body">Your Google account is signed in and ready for Sentri.</string>
+    <string name="welcome_verified_notice_body">Accept Sentri\'s privacy notice to post live bus updates and save routes.</string>
+    <string name="welcome_accept_and_enter">Accept &amp; Enter Sentri</string>
+    <string name="welcome_continue_app">Continue to Sentri</string>
+    <string name="fare_default_table_title">Default fares along this route</string>
+    <string name="fare_default_table_note">Pick stops above for a specific trip, or browse the listed fares below.</string>
+    <string name="account_signing_out">Signing out…</string>
+    <string name="account_deleting">Requesting account deletion…</string>
+    <string name="account_loading_note">Please wait and keep Sentri open.</string>
+    <string name="sign_out_title">Sign out of Sentri?</string>
+    <string name="sign_out_body">Warning: you will switch back to guest browsing. Saved favorites and reporting will not be available until you sign in again.</string>
+    <string name="sign_out_confirm">Sign out</string>
+    <string name="delete_warning_note">Warning: once processed, your account and saved favorites cannot be recovered.</string>
+    <string name="report_unavailable_title">Adding reports is currently unavailable</string>
+    <string name="report_unavailable_body">Sentri is currently using demo data (sample Ormoc–Baybay routes, default stops, times, and fares). Submitting new rider reports is temporarily unavailable while live data is being set up.</string>
 </resources>

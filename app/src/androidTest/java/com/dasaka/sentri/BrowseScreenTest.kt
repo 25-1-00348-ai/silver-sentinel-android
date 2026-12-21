@@ -218,7 +218,7 @@ class BrowseScreenTest {
     @Test
     fun theDemoNoticeStaysOnEveryPage() {
         showWithDemoNoticeAt(LocalDateTime.of(2026, 12, 7, 5, 30))
-        val notice = "Demo data · Not real times or fares"
+        val notice = "Demo data · Sample times & fares · Adding reports is currently unavailable"
         compose.onNodeWithText(notice).assertIsDisplayed()
 
         compose.onNodeWithText("About").performClick()

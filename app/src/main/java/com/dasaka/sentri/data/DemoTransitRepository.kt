@@ -6,8 +6,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Invented data for trying out the screens. Not real transit information.
- * Mirrors silver-sentinel-specs/Development/seed/dummy-routes.sql.
+ * Built-in demo data for Ormoc–Baybay routes, default stops, schedules, fares, and seed live
+ * reports. Used in debug demo builds and automatically as a fallback if the live API has no
+ * routes seeded yet (always paired with the "Demo data" banner).
  */
 class DemoTransitRepository(
     private val nowMillis: () -> Long = System::currentTimeMillis
@@ -155,7 +156,7 @@ class DemoTransitRepository(
                 verified = entry.verified,
                 stale = ageSeconds >= freshnessWindow,
                 ageSeconds = ageSeconds,
-                reportUuid = "${DemoAccountRepository.DEMO_REPORT_PREFIX}${entry.uuid}"
+                reportUuid = "$DEMO_REPORT_PREFIX${entry.uuid}"
             )
         }
         // The other direction starts with no reports, to show the empty page until a rider posts.
@@ -181,4 +182,9 @@ class DemoTransitRepository(
     override suspend fun busTypes(): List<BusType> = busTypeList
 
     private fun amount(value: Double) = String.format(Locale.US, "%.2f", value)
+
+    companion object {
+        const val DEMO_ROUTE_PREFIX = "demo-"
+        const val DEMO_REPORT_PREFIX = "demo-report-"
+    }
 }

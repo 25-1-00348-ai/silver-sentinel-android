@@ -111,7 +111,7 @@
     <string name="display_preview_sample">Ormoc patungong Baybay · Susunod 6:00 AM</string>
     <string name="display_high_contrast">Mataas na contrast</string>
     <string name="display_high_contrast_note">Mas malinaw na hangganan at 7:1 contrast sa Maliwanag at Madilim na tema.</string>
-    <string name="demo_banner">Demo data · Hindi totoong oras o pamasahe</string>
+    <string name="demo_banner">Demo data · Halimbawang oras at pamasahe · Hindi muna magagamit ang pag-ulat</string>
     <string name="home_heading">Saan ka pupunta?</string>
     <string name="home_subheading">Mga bus sa pagitan ng Ormoc at Baybay</string>
     <string name="route_card_next_bus">Susunod %1$s</string>
@@ -227,4 +227,20 @@
     <string name="route_from_label">Mula</string>
     <string name="route_to_label">Papunta</string>
     <string name="route_view_live">Tingnan</string>
+    <string name="welcome_verified_title">Beripikado ang account</string>
+    <string name="welcome_verified_body">Naka-sign in na ang iyong Google account at handa na para sa Sentri.</string>
+    <string name="welcome_verified_notice_body">Tanggapin ang abiso sa privacy ng Sentri upang makapagpadala ng live na ulat at mag-save ng ruta.</string>
+    <string name="welcome_accept_and_enter">Tanggapin at Pumasok</string>
+    <string name="welcome_continue_app">Magpatuloy sa Sentri</string>
+    <string name="fare_default_table_title">Mga nakalistang pamasahe sa rutang ito</string>
+    <string name="fare_default_table_note">Pumili ng hintuan sa itaas para sa partikular na biyahe, o tingnan ang mga pamasahe sa ibaba.</string>
+    <string name="account_signing_out">Nagsa-sign out…</string>
+    <string name="account_deleting">Hinihiling ang pagbura ng account…</string>
+    <string name="account_loading_note">Maghintay sandali at huwag munang isara ang Sentri.</string>
+    <string name="sign_out_title">Mag-sign out sa Sentri?</string>
+    <string name="sign_out_body">Babala: babalik ka sa pagtingin bilang bisita. Hindi magagamit ang mga naka-save na paborito at pag-ulat hanggang mag-sign in kang muli.</string>
+    <string name="sign_out_confirm">Mag-sign out</string>
+    <string name="delete_warning_note">Babala: kapag naproseso na, hindi na maibabalik ang iyong account at mga naka-save na paborito.</string>
+    <string name="report_unavailable_title">Hindi muna magagamit ang pag-ulat</string>
+    <string name="report_unavailable_body">Kasalukuyang demo data ang gamit ng Sentri (halimbawang ruta, hintuan, oras, at pamasahe sa Ormoc–Baybay). Pansamantalang hindi magagamit ang pagdagdag ng bagong ulat habang inihahanda ang live na datos.</string>
 </resources>

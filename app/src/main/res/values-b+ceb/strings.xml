@@ -111,7 +111,7 @@
     <string name="display_preview_sample">Ormoc padulong Baybay · Sunod 6:00 AM</string>
     <string name="display_high_contrast">Taas nga contrast</string>
     <string name="display_high_contrast_note">Mas klaro nga linya ug 7:1 contrast sa Hayag ug Ngitngit nga tema.</string>
-    <string name="demo_banner">Demo data · Dili tinuod nga oras o plete</string>
+    <string name="demo_banner">Demo data · Sampol nga oras ug plete · Dili una magamit ang pag-report</string>
     <string name="home_heading">Asa ka padulong?</string>
     <string name="home_subheading">Mga bus tali sa Ormoc ug Baybay</string>
     <string name="route_card_next_bus">Sunod %1$s</string>
@@ -227,4 +227,20 @@
     <string name="route_from_label">Gikan</string>
     <string name="route_to_label">Padulong</string>
     <string name="route_view_live">Tan-awa</string>
+    <string name="welcome_verified_title">Napamatud-an ang account</string>
+    <string name="welcome_verified_body">Naka-sign in na ang imong Google account ug andam na para sa Sentri.</string>
+    <string name="welcome_verified_notice_body">Dawata ang pahibalo sa privacy sa Sentri aron makapadala og live nga report ug maka-save og ruta.</string>
+    <string name="welcome_accept_and_enter">Dawata ug Sulod</string>
+    <string name="welcome_continue_app">Padayon sa Sentri</string>
+    <string name="fare_default_table_title">Mga nakalistang plete ani nga ruta</string>
+    <string name="fare_default_table_note">Pagpili og hunonganan sa ibabaw para sa piho nga biyahe, o tan-awa ang mga plete sa ubos.</string>
+    <string name="account_signing_out">Nag-sign out…</string>
+    <string name="account_deleting">Gihangyo ang pagtangtang sa account…</string>
+    <string name="account_loading_note">Palihog paghulat ug ayaw una isira ang Sentri.</string>
+    <string name="sign_out_title">Mo-sign out sa Sentri?</string>
+    <string name="sign_out_body">Pasidaan: mobalik ka sa pagtan-aw isip bisita. Dili magamit ang mga gi-save nga paborito ug pag-report hangtod mo-sign in ka pag-usab.</string>
+    <string name="sign_out_confirm">Sign out</string>
+    <string name="delete_warning_note">Pasidaan: kung maproseso na, dili na mabalik ang imong account ug mga gi-save nga paborito.</string>
+    <string name="report_unavailable_title">Dili una magamit ang pag-report</string>
+    <string name="report_unavailable_body">Demo data una ang gigamit sa Sentri karon (sampol nga ruta, hunonganan, oras, ug plete sa Ormoc–Baybay). Temporaryong dili magamit ang pagdugang og bag-ong report samtang giandam ang live nga datos.</string>
 </resources>

@@ -14,10 +14,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.core.content.edit
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
@@ -29,6 +31,7 @@ import com.dasaka.sentri.data.GoogleIdTokenSource
 import com.dasaka.sentri.data.IdTokenSource
 import com.dasaka.sentri.data.ReportType
 import com.dasaka.sentri.ui.account.Account
+import com.dasaka.sentri.ui.account.AccountBusyAction
 import com.dasaka.sentri.ui.account.AccountScreen
 import com.dasaka.sentri.ui.account.AccountViewModel
 import com.dasaka.sentri.ui.account.Reporting
@@ -40,6 +43,7 @@ import com.dasaka.sentri.ui.favorites.FavoriteActions
 import com.dasaka.sentri.ui.favorites.FavoritesScreen
 import com.dasaka.sentri.ui.report.ReportScreen
 import com.dasaka.sentri.ui.report.ReportViewModel
+import com.dasaka.sentri.ui.theme.ActionLoadingOverlay
 import com.dasaka.sentri.ui.theme.AppLocale
 import com.dasaka.sentri.ui.theme.LocalizedApp
 import com.dasaka.sentri.ui.theme.SentriTheme
@@ -105,6 +109,9 @@ class MainActivity : ComponentActivity() {
             var textSize by rememberSaveable { mutableStateOf(savedTextSize) }
             var highContrast by rememberSaveable { mutableStateOf(savedHighContrast) }
             var showWelcome by rememberSaveable { mutableStateOf(true) }
+            var welcomeSkipIntro by rememberSaveable { mutableStateOf(false) }
+            var wasSignedIn by rememberSaveable { mutableStateOf(false) }
+            var homeResetKey by rememberSaveable { mutableIntStateOf(0) }
             var usingDemoAccount by rememberSaveable { mutableStateOf(false) }
             val activeTokens: IdTokenSource =
                 if (usingDemoAccount && demoTokens != null) demoTokens else tokens
@@ -116,13 +123,29 @@ class MainActivity : ComponentActivity() {
             val favorites by accountViewModel.favorites.collectAsState()
             val favoriteError by accountViewModel.favoriteError.collectAsState()
             val reportState by reportViewModel.state.collectAsState()
+            val usingDemoData by AppData.usingDemoData().collectAsState()
 
-            // Reset demo flag when signed out so real sign-in uses Google tokens again.
+            // Reset demo flag when signed out, and return to the Start Riding screen + Home tab.
             LaunchedEffect(account) {
-                if (account is Account.SignedOut) usingDemoAccount = false
-                val signedIn = account as? Account.SignedIn ?: return@LaunchedEffect
-                if (!prefs.contains(KEY_LOCALE)) {
-                    locale = AppLocale.fromCode(signedIn.profile.locale)
+                when (val current = account) {
+                    is Account.SignedIn -> {
+                        wasSignedIn = true
+                        if (!prefs.contains(KEY_LOCALE)) {
+                            locale = AppLocale.fromCode(current.profile.locale)
+                        }
+                    }
+                    is Account.SignedOut -> {
+                        usingDemoAccount = false
+                        if (wasSignedIn) {
+                            wasSignedIn = false
+                            reportViewModel.close()
+                            viewModel.closeRoute()
+                            homeResetKey++
+                            welcomeSkipIntro = true
+                            showWelcome = true
+                        }
+                    }
+                    else -> Unit
                 }
             }
 
@@ -205,7 +228,7 @@ class MainActivity : ComponentActivity() {
                         BrowseScreen(
                             state = state,
                             actions = viewModel,
-                            demoData = AppData.isDemo,
+                            demoData = usingDemoData,
                             account = {
                                 AccountScreen(
                                     state = account,
@@ -257,6 +280,7 @@ class MainActivity : ComponentActivity() {
                                     onOpenAccount = onOpenAccount,
                                     onDone = onDone,
                                     routes = loadedRoutes,
+                                    reportingUnavailable = usingDemoData,
                                     onChangeRoute = { chosen ->
                                         viewModel.openRoute(chosen)
                                         reportViewModel.open(
@@ -292,7 +316,8 @@ class MainActivity : ComponentActivity() {
                                 reportViewModel.close()
                                 viewModel.refreshLive()
                                 viewModel.loadRouteSummaries()
-                            }
+                            },
+                            homeResetKey = homeResetKey
                         )
 
                         SentriWelcomeGate(
@@ -311,7 +336,27 @@ class MainActivity : ComponentActivity() {
                                     accountViewModel.signIn(demo)
                                 }
                             },
-                            onDismiss = { showWelcome = false }
+                            onAcceptNotice = { accountViewModel.acceptNotice(activeTokens) },
+                            demoData = usingDemoData,
+                            onDismiss = { showWelcome = false },
+                            skipIntro = welcomeSkipIntro
+                        )
+
+                        val loadingMessage = when (val current = account) {
+                            Account.SigningIn -> stringResource(R.string.account_signing_in)
+                            Account.SigningOut -> stringResource(R.string.account_signing_out)
+                            is Account.SignedIn -> if (current.busy) {
+                                when (current.busyAction) {
+                                    AccountBusyAction.DELETING_ACCOUNT ->
+                                        stringResource(R.string.account_deleting)
+                                    else -> stringResource(R.string.loading)
+                                }
+                            } else null
+                            else -> null
+                        }
+                        ActionLoadingOverlay(
+                            visible = loadingMessage != null,
+                            message = loadingMessage.orEmpty()
                         )
                     }
                 }

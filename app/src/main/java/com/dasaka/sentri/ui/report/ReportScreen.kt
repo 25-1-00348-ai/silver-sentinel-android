@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dasaka.sentri.R
@@ -79,6 +80,8 @@ fun ReportScreen(
     onDone: () -> Unit,
     routes: List<Route> = emptyList(),
     onChangeRoute: ((Route) -> Unit)? = null,
+    /** Shown in demo mode so riders know adding reports is temporarily unavailable. */
+    reportingUnavailable: Boolean = false,
     /** Disabled in tests that fake location without launching Android's permission sheet. */
     requestPermissionOnSend: Boolean = true
 ) {
@@ -161,6 +164,11 @@ fun ReportScreen(
                     }
                 }
             }
+        }
+
+        if (reportingUnavailable) {
+            ReportingUnavailableCard(onBack = onDone)
+            return
         }
 
         if (access != ReportAccess.ALLOWED) {
@@ -406,6 +414,57 @@ fun ReportScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(stringResource(R.string.report_send))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReportingUnavailableCard(onBack: () -> Unit) {
+    val ext = SentriThemeDefaults.colors
+    Card(
+        colors = CardDefaults.cardColors(containerColor = ext.warningContainer),
+        border = BorderStroke(ext.borderWidth, ext.warning),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_status_warn),
+                    contentDescription = null,
+                    tint = ext.warning
+                )
+                Text(
+                    stringResource(R.string.report_unavailable_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = ext.onWarningContainer,
+                    modifier = Modifier.semantics { heading() }
+                )
+            }
+            Text(
+                stringResource(R.string.report_unavailable_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = ext.onWarningContainer
+            )
+            OutlinedButton(
+                onClick = onBack,
+                border = SentriThemeDefaults.buttonBorder(color = ext.warning),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text(
+                    stringResource(R.string.report_back_to_route),
+                    color = ext.onWarningContainer,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
