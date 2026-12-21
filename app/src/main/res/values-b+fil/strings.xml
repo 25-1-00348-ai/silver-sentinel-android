@@ -215,4 +215,16 @@
     <string name="about_later_title">Privacy at saklaw</string>
     <string name="about_later">Isang beses lang sinusuri ang lokasyon kada ulat at hindi itinatago. Mga ruta lang sa Ormoc–Baybay ang saklaw ng MVP.</string>
     <string name="about_version">Bersyon %1$s</string>
+    <string name="welcome_corridor_tag">ORMOC ↔ BAYBAY</string>
+    <string name="welcome_headline_top">Ang Iyong Ruta.</string>
+    <string name="welcome_headline_accent">Live at Nasa Oras.</string>
+    <string name="welcome_pulse_label">LIVE NA KORIDOR</string>
+    <string name="welcome_start_riding">Magsimulang Sumakay</string>
+    <string name="welcome_start_sub">Tingnan ang live na oras at pamasahe</string>
+    <string name="welcome_auth_title">Paano mo gustong gamitin ang Sentri?</string>
+    <string name="welcome_auth_body">Mag-sign in gamit ang Google upang magpadala ng live na ulat at mag-save ng ruta, o magpatuloy bilang bisita upang tumingin agad.</string>
+    <string name="welcome_continue_guest">Magpatuloy bilang Bisita</string>
+    <string name="route_from_label">Mula</string>
+    <string name="route_to_label">Papunta</string>
+    <string name="route_view_live">Tingnan</string>
 </resources>

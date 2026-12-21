@@ -371,8 +371,12 @@ private fun NextDeparturePill(label: String) {
     val ext = SentriThemeDefaults.colors
     Surface(
         shape = MaterialTheme.shapes.small,
-        color = ext.chipFill,
-        border = if (ext.highContrast) BorderStroke(ext.borderWidth, MaterialTheme.colorScheme.outline) else null
+        color = ext.warningContainer,
+        contentColor = ext.onWarningContainer,
+        border = BorderStroke(
+            width = ext.borderWidth,
+            color = if (ext.highContrast) MaterialTheme.colorScheme.outline else ext.warning.copy(alpha = 0.4f)
+        )
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -382,10 +386,10 @@ private fun NextDeparturePill(label: String) {
             Icon(
                 painterResource(R.drawable.ic_schedule),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = ext.warning,
                 modifier = Modifier.size(14.dp)
             )
-            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
+            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
         }
     }
 }

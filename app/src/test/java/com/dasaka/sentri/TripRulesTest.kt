@@ -17,6 +17,7 @@ import com.dasaka.sentri.ui.browse.searchTerm
 import com.dasaka.sentri.ui.browse.timeLabel
 import com.dasaka.sentri.ui.browse.trip
 import com.dasaka.sentri.ui.theme.TextSizeOption
+import com.dasaka.sentri.ui.theme.ThemeMode
 import java.time.DayOfWeek
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
@@ -126,5 +127,13 @@ class TripRulesTest {
         assertEquals(TextSizeOption.DEFAULT, TextSizeOption.fromPref("unknown"))
         assertEquals(TextSizeOption.LARGE, TextSizeOption.fromPref("large"))
         assertEquals(TextSizeOption.EXTRA_LARGE, TextSizeOption.fromPref("extra_large"))
+    }
+
+    @Test
+    fun themeModeDefaultsToDarkMidnightTeal() {
+        assertEquals(ThemeMode.DARK, ThemeMode.fromPref(null))
+        assertEquals(ThemeMode.DARK, ThemeMode.fromPref("unknown"))
+        assertEquals(ThemeMode.LIGHT, ThemeMode.fromPref("light"))
+        assertEquals(ThemeMode.SYSTEM, ThemeMode.fromPref("system"))
     }
 }

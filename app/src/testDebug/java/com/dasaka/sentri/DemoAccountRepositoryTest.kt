@@ -77,4 +77,39 @@ class DemoAccountRepositoryTest {
 
         assertEquals(2, answerable.size)
     }
+
+    @Test
+    fun submittedDemoReportsAppearInLiveFeedAndStayLocal() = runBlocking {
+        val transit = DemoTransitRepository(nowMillis = { 100_000L })
+        val accounts = DemoAccountRepository(
+            ApiAccountRepository(
+                "https://example.test",
+                { sent += it.url; """{"data":null,"feedback":{"opCode":"SAVED","message":"m"}}""" },
+                Dispatchers.Unconfined
+            ),
+            transit
+        )
+
+        accounts.submitReport(
+            "real-session-token",
+            ReportDraft(
+                uuid = "u1",
+                type = ReportType.ARRIVAL,
+                routeUuid = "demo-bo",
+                busTypeUuid = "demo-bus-ordinary",
+                stopUuid = "baybay",
+                arrivalStatus = LiveValue.ARRIVED_NOW
+            )
+        )
+
+        val live = transit.live("demo-bo")
+        assertEquals(1, live.size)
+        assertEquals(LiveValue.ARRIVED_NOW, live.first().value)
+        assertEquals("Ordinary", live.first().busType)
+        assertEquals("baybay", live.first().stopUuid)
+        assertEquals(false, live.first().verified)
+
+        accounts.respond("real-session-token", live.first().reportUuid!!, ResponseKind.CONFIRM)
+        assertEquals(emptyList<String>(), sent)
+    }
 }

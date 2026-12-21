@@ -5,7 +5,10 @@ package com.dasaka.sentri.data
  * [DemoIdTokenSource.DEMO_ID_TOKEN] signs into a local in-memory demo rider so reporting,
  * privacy consent, responses and favorites can be tried without hitting the server.
  */
-class DemoAccountRepository(private val real: AccountRepository) : AccountRepository by real {
+class DemoAccountRepository(
+    private val real: AccountRepository,
+    private val transit: DemoTransitRepository? = null
+) : AccountRepository by real {
     private val demoFavorites = mutableListOf<Favorite>()
     private var demoProfile = Profile(
         displayName = "Demo Rider",
@@ -55,7 +58,10 @@ class DemoAccountRepository(private val real: AccountRepository) : AccountReposi
     }
 
     override suspend fun submitReport(token: String, report: ReportDraft) {
-        if (token == DEMO_SESSION_TOKEN || report.routeUuid.startsWith(DEMO_ROUTE_PREFIX)) return
+        if (token == DEMO_SESSION_TOKEN || report.routeUuid.startsWith(DEMO_ROUTE_PREFIX)) {
+            transit?.recordReport(report)
+            return
+        }
         real.submitReport(token, report)
     }
 

@@ -112,11 +112,42 @@ private val PREVIEW_TOKEN_SOURCE = object : IdTokenSource {
     override suspend fun clear() {}
 }
 
-@Preview(name = "Home (Light)", showSystemUi = true)
-@Preview(name = "Home (Dark)", showSystemUi = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Opening Bus Animation (Dark)", showSystemUi = true)
+@Composable
+fun OpeningBusAnimationPreview() {
+    SentriTheme(darkTheme = true) {
+        SentriWelcomeGate(
+            visible = true,
+            account = Account.SignedOut(),
+            onGoogleSignIn = {},
+            onContinueGuest = {},
+            onDemoSignIn = {},
+            onDismiss = {},
+            skipIntro = false
+        )
+    }
+}
+
+@Preview(name = "Welcome Launch (Dark)", showSystemUi = true)
+@Composable
+fun WelcomeGatePreview() {
+    SentriTheme(darkTheme = true) {
+        SentriWelcomeGate(
+            visible = true,
+            account = Account.SignedOut(),
+            onGoogleSignIn = {},
+            onContinueGuest = {},
+            onDemoSignIn = {},
+            onDismiss = {},
+            skipIntro = true
+        )
+    }
+}
+
+@Preview(name = "Home (Midnight Teal Default)", showSystemUi = true)
 @Composable
 fun HomeScreenPreview() {
-    SentriTheme {
+    SentriTheme(darkTheme = true) {
         BrowseScreen(
             state = BrowseState(
                 routes = Loadable.Loaded(PREVIEW_ROUTES),
@@ -265,7 +296,7 @@ fun AccountScreenPreview() {
                 source = PREVIEW_TOKEN_SOURCE,
                 locale = AppLocale.EN,
                 onChooseLocale = {},
-                themeMode = ThemeMode.SYSTEM,
+                themeMode = ThemeMode.DARK,
                 onChooseTheme = {}
             )
         }

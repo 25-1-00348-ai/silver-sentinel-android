@@ -1,7 +1,9 @@
 package com.dasaka.sentri.ui.browse
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -38,9 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -60,14 +61,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -131,26 +139,7 @@ fun RouteDetail(
     val showPinnedReportBar = tab == 0 && onReport != null && reporting?.access != ReportAccess.NONE
 
     Column(Modifier.fillMaxSize()) {
-        PrimaryScrollableTabRow(
-            selectedTabIndex = tab,
-            edgePadding = 8.dp,
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            TABS.forEachIndexed { index, label ->
-                Tab(
-                    selected = tab == index,
-                    onClick = { tab = index },
-                    text = {
-                        Text(
-                            stringResource(label),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            fontWeight = if (tab == index) FontWeight.Bold else FontWeight.Medium
-                        )
-                    }
-                )
-            }
-        }
+        SegmentedRouteTabs(selectedIndex = tab, onSelect = { tab = it })
         key(tab) {
             val listBottomPadding = if (showPinnedReportBar) 96.dp else 24.dp
             val list: @Composable () -> Unit = {
@@ -235,9 +224,10 @@ private fun PinnedReportBar(onReport: () -> Unit, modifier: Modifier = Modifier)
         ) {
             Button(
                 onClick = onReport,
+                shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
+                    .defaultMinSize(minHeight = 50.dp)
             ) {
                 Icon(
                     painterResource(R.drawable.ic_add),
@@ -245,7 +235,58 @@ private fun PinnedReportBar(onReport: () -> Unit, modifier: Modifier = Modifier)
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.report_action_new))
+                Text(stringResource(R.string.report_action_new), fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SegmentedRouteTabs(selectedIndex: Int, onSelect: (Int) -> Unit) {
+    val ext = SentriThemeDefaults.colors
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(26.dp),
+        color = scheme.surface,
+        border = SentriThemeDefaults.cardBorder(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TABS.forEachIndexed { index, labelRes ->
+                val isSelected = selectedIndex == index
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = if (isSelected) scheme.primary else Color.Transparent,
+                    border = if (isSelected && ext.highContrast) {
+                        BorderStroke(2.dp, scheme.outline)
+                    } else null,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .semantics { selected = isSelected }
+                        .clickable(role = Role.Tab) { onSelect(index) }
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                        Text(
+                            text = stringResource(labelRes),
+                            color = if (isSelected) scheme.onPrimary else scheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }
@@ -273,6 +314,12 @@ private fun LazyListScope.liveSection(
     reporting: Reporting?,
     onOpenTimes: () -> Unit
 ) {
+    val stops = (state.stops as? Loadable.Loaded)?.items.orEmpty()
+    if (stops.size >= 2) {
+        val activeStopUuid = (state.live as? Loadable.Loaded)?.items
+            ?.firstOrNull { !it.stale }?.stopUuid
+        item { CorridorTrackVisualCard(stops = stops, activeStopUuid = activeStopUuid) }
+    }
     item {
         Heading(stringResource(R.string.live_title))
         Note(stringResource(R.string.live_note))
@@ -311,6 +358,83 @@ private fun nextScheduledFallback(state: BrowseState, now: LocalDateTime): Depar
     val departures = (state.departures as? Loadable.Loaded)?.items ?: return null
     val stops = (state.stops as? Loadable.Loaded)?.items ?: return null
     return nextDeparture(originDepartures(departures, stops), now.toLocalTime())
+}
+
+@Composable
+private fun CorridorTrackVisualCard(stops: List<Stop>, activeStopUuid: String?) {
+    val ext = SentriThemeDefaults.colors
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = scheme.surface,
+        border = SentriThemeDefaults.cardBorder(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .height(124.dp)
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val gridColor = scheme.primary.copy(alpha = if (ext.highContrast) 0.16f else 0.08f)
+                for (i in 1..6) {
+                    val x = size.width * i / 7f
+                    drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                }
+                for (j in 1..3) {
+                    val y = size.height * j / 4f
+                    drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                }
+                val visibleStops = stops.take(6)
+                val count = visibleStops.size.coerceAtLeast(2)
+                val points = visibleStops.mapIndexed { idx, _ ->
+                    val t = idx.toFloat() / (count - 1).toFloat()
+                    val x = size.width * (0.10f + 0.80f * t)
+                    val y = size.height * (0.68f - 0.42f * t + if (idx % 2 == 1) -0.05f else 0.04f)
+                    Offset(x, y)
+                }
+                val routePath = Path().apply {
+                    moveTo(points.first().x, points.first().y)
+                    points.drop(1).forEach { lineTo(it.x, it.y) }
+                }
+                drawPath(
+                    path = routePath,
+                    color = scheme.primary.copy(alpha = 0.24f),
+                    style = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round)
+                )
+                drawPath(
+                    path = routePath,
+                    color = scheme.primary,
+                    style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round)
+                )
+                visibleStops.forEachIndexed { idx, stop ->
+                    val isHighlighted = stop.uuid == activeStopUuid || (activeStopUuid == null && idx == visibleStops.lastIndex)
+                    val nodeColor = if (isHighlighted) ext.accent else scheme.primary
+                    val radius = if (isHighlighted) 7.5.dp.toPx() else 5.5.dp.toPx()
+                    drawCircle(nodeColor, radius = radius, center = points[idx])
+                    drawCircle(scheme.surface, radius = 2.8.dp.toPx(), center = points[idx])
+                }
+            }
+            val summary = stops.take(4).joinToString(" → ") { it.name }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = scheme.background.copy(alpha = 0.86f),
+                border = BorderStroke(ext.borderWidth, scheme.outlineVariant),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(10.dp)
+            ) {
+                Text(
+                    text = summary,
+                    color = scheme.onBackground,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+        }
+    }
 }
 
 @Composable
