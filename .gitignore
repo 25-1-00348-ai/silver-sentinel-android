@@ -13,3 +13,15 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Local Android release-signing material and credentials
+android/app/*.p12
+android/app/*.jks
+android/app/*.keystore
+android/app/*.pem
+android/app/*.der
+android/app/*.key
+android/app/signing.properties
+**/keystore.properties
+**/*-keystore.properties
+**/release-key.*
