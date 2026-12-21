@@ -353,20 +353,25 @@ class BrowseViewModel(
 
     override fun swapFareDirection() {
         val current = mutableState.value
-        val selected = current.selected ?: return
+        val reverse = findReverseRoute(current)
+        if (reverse != null) {
+            pendingSwappedTrip = current.alighting to current.boarding
+            openRoute(reverse)
+        } else if (current.boarding != null && current.alighting != null &&
+            current.boarding.rank > current.alighting.rank
+        ) {
+            change { it.copy(boarding = it.alighting, alighting = it.boarding) }
+        }
+    }
+
+    private fun findReverseRoute(current: BrowseState): Route? {
+        val selected = current.selected ?: return null
         val routes = (current.routes as? Loadable.Loaded)?.items.orEmpty()
-        val reverse = routes.find {
+        return routes.find {
             it.uuid != selected.uuid &&
                 it.originName.equals(selected.destinationName, ignoreCase = true) &&
                 it.destinationName.equals(selected.originName, ignoreCase = true)
         } ?: routes.find { it.uuid != selected.uuid }
-
-        if (reverse != null) {
-            pendingSwappedTrip = current.alighting to current.boarding
-            openRoute(reverse)
-        } else {
-            change { it.copy(boarding = it.alighting, alighting = it.boarding) }
-        }
     }
 
     private fun matchStop(stops: List<Stop>, target: Stop?): Stop? {
@@ -467,11 +472,28 @@ class BrowseViewModel(
     }
 
     override fun chooseBoarding(stop: Stop) {
-        change { it.copy(boarding = stop) }
+        updateTripStops(boarding = stop, alighting = mutableState.value.alighting)
     }
 
     override fun chooseAlighting(stop: Stop) {
-        change { it.copy(alighting = stop) }
+        updateTripStops(boarding = mutableState.value.boarding, alighting = stop)
+    }
+
+    /**
+     * Updates boarding/alighting stops. If the rider picks a boarding stop that comes after
+     * their alighting stop on this direction, automatically switches to the reverse corridor
+     * route (when available) so they immediately see the fare instead of a direction error.
+     */
+    private fun updateTripStops(boarding: Stop?, alighting: Stop?) {
+        if (boarding != null && alighting != null && boarding.rank > alighting.rank) {
+            val reverse = findReverseRoute(mutableState.value)
+            if (reverse != null) {
+                pendingSwappedTrip = boarding to alighting
+                openRoute(reverse)
+                return
+            }
+        }
+        change { it.copy(boarding = boarding, alighting = alighting) }
     }
 
     /** Updates the state and remembers the rider's choices. */

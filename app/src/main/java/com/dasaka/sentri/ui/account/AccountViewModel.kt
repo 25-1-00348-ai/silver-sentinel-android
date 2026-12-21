@@ -15,6 +15,7 @@ import com.dasaka.sentri.data.ResponseKind
 import com.dasaka.sentri.ui.browse.Loadable
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,17 +50,21 @@ data class SignInError(val problem: SignInProblem, val message: String? = null)
 /** Thrown by [AccountViewModel.submitReport] when the session expired and silent re-auth failed. */
 class SessionExpiredException : IOException("Session ended")
 
+enum class AccountBusyAction { ACCEPTING_NOTICE, DELETING_ACCOUNT }
+
 sealed interface Account {
     /** The one silent attempt at launch. */
     data object Checking : Account
     data class SignedOut(val error: SignInError? = null) : Account
     data object SigningIn : Account
+    data object SigningOut : Account
 
     /** [busy] while accepting the notice or asking for deletion. */
     data class SignedIn(
         val profile: Profile,
         val busy: Boolean = false,
-        val error: SignInError? = null
+        val error: SignInError? = null,
+        val busyAction: AccountBusyAction? = null
     ) : Account
 }
 
@@ -116,6 +121,7 @@ class AccountViewModel(
 
     private var token: String? = null
     private var started = false
+    private var startJob: Job? = null
 
     /** Signing in again did not work, so the rider has to do it themself. */
     private class SessionEnded : Exception()
@@ -123,9 +129,10 @@ class AccountViewModel(
     override fun start(source: IdTokenSource) {
         if (started) return
         started = true
-        viewModelScope.launch {
+        startJob = viewModelScope.launch {
             val result = source.get(silent = true)
-            // Nothing to say if there is no account to sign in with yet.
+            // Never overwrite an active interactive sign-in or signed-in state.
+            if (mutableState.value !is Account.Checking) return@launch
             if (result is IdTokenResult.Token) exchange(result.value, source) else {
                 mutableState.value = Account.SignedOut()
             }
@@ -134,6 +141,7 @@ class AccountViewModel(
 
     override fun signIn(source: IdTokenSource) {
         if (mutableState.value is Account.SigningIn) return
+        startJob?.cancel()
         mutableState.value = Account.SigningIn
         viewModelScope.launch {
             when (val result = source.get(silent = false)) {
@@ -142,28 +150,37 @@ class AccountViewModel(
                 IdTokenResult.NoAccount -> signedOut(SignInProblem.NO_GOOGLE_ACCOUNT)
                 IdTokenResult.NotConfigured -> signedOut(SignInProblem.NOT_CONFIGURED)
                 IdTokenResult.Failed -> signedOut(SignInProblem.GOOGLE_FAILED)
+                is IdTokenResult.FailedWithReason -> mutableState.value =
+                    Account.SignedOut(SignInError(SignInProblem.GOOGLE_FAILED, result.detail))
             }
         }
     }
 
     override fun signOut(source: IdTokenSource) {
+        startJob?.cancel()
         token = null
         mutableResponses.value = emptyMap()
         mutableFavorites.value = Loadable.Loaded(emptyList())
         mutableFavoriteError.value = null
-        mutableState.value = Account.SignedOut()
-        viewModelScope.launch { source.clear() }
+        mutableState.value = Account.SigningOut
+        viewModelScope.launch {
+            try {
+                source.clear()
+            } finally {
+                mutableState.value = Account.SignedOut()
+            }
+        }
     }
 
     override fun acceptNotice(source: IdTokenSource) {
-        withSession(source) { t ->
+        withSession(source, AccountBusyAction.ACCEPTING_NOTICE) { t ->
             repository.accept(t, noticeVersion)
             repository.profile(t)
         }
     }
 
     override fun deleteAccount(source: IdTokenSource) {
-        withSession(source) { t ->
+        withSession(source, AccountBusyAction.DELETING_ACCOUNT) { t ->
             repository.requestDeletion(t)
             repository.profile(t)
         }
@@ -378,10 +395,14 @@ class AccountViewModel(
     }
 
     /** Like [authorized], for actions that end with a fresh profile. */
-    private fun withSession(source: IdTokenSource, block: suspend (String) -> Profile) {
+    private fun withSession(
+        source: IdTokenSource,
+        action: AccountBusyAction,
+        block: suspend (String) -> Profile
+    ) {
         val current = mutableState.value as? Account.SignedIn ?: return
         if (current.busy) return
-        mutableState.value = current.copy(busy = true, error = null)
+        mutableState.value = current.copy(busy = true, error = null, busyAction = action)
         viewModelScope.launch {
             try {
                 mutableState.value = Account.SignedIn(authorized(source, block))
@@ -391,7 +412,8 @@ class AccountViewModel(
                 }
                 val error = errorOf(e) ?: throw e
                 mutableState.update {
-                    (it as? Account.SignedIn)?.copy(busy = false, error = error) ?: it
+                    (it as? Account.SignedIn)?.copy(busy = false, error = error, busyAction = null)
+                        ?: it
                 }
             }
         }

@@ -9,6 +9,7 @@ import com.dasaka.sentri.data.Profile
 import com.dasaka.sentri.data.ResponseKind
 import com.dasaka.sentri.data.Session
 import com.dasaka.sentri.ui.account.Account
+import com.dasaka.sentri.ui.account.AccountBusyAction
 import com.dasaka.sentri.ui.account.AccountViewModel
 import com.dasaka.sentri.ui.account.ResponseProblem
 import com.dasaka.sentri.ui.account.ResponseStatus
@@ -16,6 +17,7 @@ import com.dasaka.sentri.ui.account.SignInError
 import com.dasaka.sentri.ui.account.SignInProblem
 import com.dasaka.sentri.ui.account.needsNotice
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -455,5 +457,82 @@ class AccountViewModelTest {
                 viewModel.state.value
             )
         }
+    }
+
+    @Test
+    fun slowSilentStartDoesNotOverwriteInteractiveSignIn() {
+        val silentGate = CompletableDeferred<IdTokenResult>()
+        val source = object : IdTokenSource {
+            override suspend fun get(silent: Boolean): IdTokenResult =
+                if (silent) silentGate.await() else IdTokenResult.Token("fresh-token")
+            override suspend fun clear() {}
+        }
+        val repository = FakeRepository(profile())
+        val viewModel = AccountViewModel(repository, notice)
+
+        viewModel.start(source)
+        viewModel.signIn(source)
+        silentGate.complete(IdTokenResult.NoAccount)
+
+        assertTrue(viewModel.state.value is Account.SignedIn)
+    }
+
+    @Test
+    fun googleFailureDetailIsPreservedInSignInError() {
+        val repository = FakeRepository(profile())
+        val source = FakeSource(
+            IdTokenResult.NoAccount,
+            IdTokenResult.FailedWithReason("16: Account reauth failed")
+        )
+        val viewModel = AccountViewModel(repository, notice)
+
+        viewModel.signIn(source)
+
+        assertEquals(
+            Account.SignedOut(SignInError(SignInProblem.GOOGLE_FAILED, "16: Account reauth failed")),
+            viewModel.state.value
+        )
+    }
+
+    @Test
+    fun signOutShowsSigningOutStateWhileClearingCredentials() {
+        val clearGate = CompletableDeferred<Unit>()
+        val source = object : IdTokenSource {
+            override suspend fun get(silent: Boolean) = IdTokenResult.Token("tok")
+            override suspend fun clear() { clearGate.await() }
+        }
+        val repository = FakeRepository(profile())
+        val viewModel = AccountViewModel(repository, notice)
+        viewModel.signIn(source)
+
+        viewModel.signOut(source)
+        assertEquals(Account.SigningOut, viewModel.state.value)
+
+        clearGate.complete(Unit)
+        assertEquals(Account.SignedOut(), viewModel.state.value)
+    }
+
+    @Test
+    fun deleteAccountTracksDeletingBusyActionWhileInFlight() {
+        val deleteGate = CompletableDeferred<Unit>()
+        val base = FakeRepository(profile())
+        val repository = object : AccountRepository by base {
+            override suspend fun requestDeletion(token: String) {
+                deleteGate.await()
+            }
+        }
+        val source = FakeSource(IdTokenResult.NoAccount, token("g"))
+        val viewModel = AccountViewModel(repository, notice)
+        viewModel.signIn(source)
+
+        viewModel.deleteAccount(source)
+        val busyState = viewModel.state.value as Account.SignedIn
+        assertTrue(busyState.busy)
+        assertEquals(AccountBusyAction.DELETING_ACCOUNT, busyState.busyAction)
+
+        deleteGate.complete(Unit)
+        val doneState = viewModel.state.value as Account.SignedIn
+        assertFalse(doneState.busy)
+        assertEquals(null, doneState.busyAction)
     }
 }

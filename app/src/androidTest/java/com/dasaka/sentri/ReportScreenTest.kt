@@ -183,4 +183,35 @@ class ReportScreenTest {
 
         assertEquals(reverse, switchedTo)
     }
+
+    @Test
+    fun reportingUnavailableInDemoModeShowsNoticeAndBlocksForm() {
+        var backedOut = false
+        val vm = ReportViewModel(
+            transit = transit,
+            location = object : LocationSource {
+                override suspend fun current() =
+                    LocationResult.Fix(ReportLocation(11.0, 124.6, 15.0))
+            },
+            send = {}
+        )
+        vm.open(route, stops, fares)
+        compose.setContent {
+            val state by vm.state.collectAsState()
+            ReportScreen(
+                state = state,
+                access = ReportAccess.ALLOWED,
+                actions = vm,
+                onOpenAccount = {},
+                onDone = { backedOut = true },
+                reportingUnavailable = true,
+                requestPermissionOnSend = false
+            )
+        }
+
+        compose.onNodeWithText("Adding reports is currently unavailable").assertIsDisplayed()
+        compose.onNodeWithText("Send report").assertDoesNotExist()
+        compose.onNodeWithText("Back to route").performClick()
+        assertEquals(true, backedOut)
+    }
 }

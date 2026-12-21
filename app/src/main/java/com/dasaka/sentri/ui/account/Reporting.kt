@@ -40,7 +40,7 @@ data class Reporting(
 )
 
 fun Account.reportAccess(): ReportAccess = when (this) {
-    Account.Checking, Account.SigningIn -> ReportAccess.NONE
+    Account.Checking, Account.SigningIn, Account.SigningOut -> ReportAccess.NONE
     is Account.SignedOut -> ReportAccess.SIGN_IN
     is Account.SignedIn -> when {
         profile.suspended || profile.deletionRequested -> ReportAccess.NONE

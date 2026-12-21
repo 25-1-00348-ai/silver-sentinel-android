@@ -106,6 +106,15 @@ class AccountScreenTest {
         compose.onNodeWithText("Privacy notice accepted.").assertIsDisplayed()
         compose.onNodeWithText("I accept").assertDoesNotExist()
         compose.onNodeWithText("Sign out").performScrollTo().performClick()
+        compose.onNodeWithText("Sign out of Sentri?").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(emptyList<String>(), actions.calls)
+
+        compose.onNodeWithText("Sign out").performScrollTo().performClick()
+        compose.onNode(
+            hasText("Sign out") and androidx.compose.ui.test.hasClickAction() and
+                androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())
+        ).performClick()
 
         assertEquals(listOf("signOut"), actions.calls)
     }

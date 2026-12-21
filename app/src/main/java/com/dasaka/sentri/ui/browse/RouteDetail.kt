@@ -126,9 +126,14 @@ fun RouteDetail(
     reporting: Reporting? = null,
     onReport: (() -> Unit)? = null,
     favorites: FavoriteActions? = null,
-    onReportFare: ((origin: Stop?, destination: Stop?) -> Unit)? = null
+    onReportFare: ((origin: Stop?, destination: Stop?) -> Unit)? = null,
+    initialTab: Int = 0,
+    openKey: Int = 0,
+    demoData: Boolean = false
 ) {
-    var tab by rememberSaveable(route.uuid) { mutableIntStateOf(0) }
+    var tab by rememberSaveable(openKey) {
+        mutableIntStateOf(initialTab.coerceIn(0, TABS.lastIndex))
+    }
     val now by produceState(clock()) {
         while (true) {
             delay(30_000)
@@ -196,6 +201,7 @@ fun RouteDetail(
                     if (showPinnedReportBar && onReport != null) {
                         PinnedReportBar(
                             onReport = onReport,
+                            demoData = demoData,
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
                     }
@@ -208,7 +214,11 @@ fun RouteDetail(
 }
 
 @Composable
-private fun PinnedReportBar(onReport: () -> Unit, modifier: Modifier = Modifier) {
+private fun PinnedReportBar(
+    onReport: () -> Unit,
+    modifier: Modifier = Modifier,
+    demoData: Boolean = false
+) {
     val ext = SentriThemeDefaults.colors
     Surface(
         color = ext.glassSurface,
@@ -216,12 +226,40 @@ private fun PinnedReportBar(onReport: () -> Unit, modifier: Modifier = Modifier)
         shadowElevation = if (ext.highContrast) 0.dp else 8.dp,
         modifier = modifier.fillMaxWidth()
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (demoData) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = ext.warningContainer,
+                    border = BorderStroke(ext.borderWidth, ext.warning.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_status_warn),
+                            contentDescription = null,
+                            tint = ext.warning,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            stringResource(R.string.report_unavailable_title),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ext.onWarningContainer
+                        )
+                    }
+                }
+            }
             Button(
                 onClick = onReport,
                 shape = RoundedCornerShape(24.dp),
@@ -1292,10 +1330,53 @@ private fun FareResult(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         when (val trip = trip(state.boarding, state.alighting)) {
-            Trip.Incomplete -> Note(stringResource(R.string.fare_choose_stops))
+            Trip.Incomplete -> {
+                Note(stringResource(R.string.fare_choose_stops))
+                val stops = (state.stops as? Loadable.Loaded)?.items.orEmpty()
+                val firstStop = stops.firstOrNull()
+                val stopNames = stops.associate { it.uuid to it.name }
+                val originFares = if (firstStop != null) {
+                    fares.items.filter { it.originStopUuid == firstStop.uuid }
+                } else {
+                    emptyList()
+                }
+                if (originFares.isNotEmpty() && firstStop != null) {
+                    Heading(stringResource(R.string.fare_default_table_title))
+                    Note(stringResource(R.string.fare_default_table_note))
+                    originFares.groupBy { it.destinationStopUuid }.forEach { (destUuid, destFares) ->
+                        val destName = stopNames[destUuid] ?: return@forEach
+                        DefaultStopFareCard(
+                            originName = firstStop.name,
+                            destinationName = destName,
+                            fares = destFares
+                        )
+                    }
+                }
+            }
             Trip.SameStop -> Note(stringResource(R.string.fare_same_stop), isError = true)
-            Trip.WrongDirection ->
+            Trip.WrongDirection -> {
                 Note(stringResource(R.string.fare_wrong_direction), isError = true)
+                OutlinedButton(
+                    onClick = actions::swapFareDirection,
+                    border = SentriThemeDefaults.buttonBorder(color = MaterialTheme.colorScheme.primary),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = SentriThemeDefaults.colors.chipFill,
+                        contentColor = MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .padding(horizontal = 16.dp)
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_swap),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.fare_swap_direction))
+                }
+            }
 
             is Trip.Valid -> {
                 val found = faresFor(fares.items, trip)
@@ -1326,6 +1407,64 @@ private fun FareResult(
                     ) {
                         Text(stringResource(R.string.report_action_fare))
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DefaultStopFareCard(
+    originName: String,
+    destinationName: String,
+    fares: List<Fare>
+) {
+    val ext = SentriThemeDefaults.colors
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = SentriThemeDefaults.cardBorder(),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (ext.highContrast) 0.dp else 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "$originName → $destinationName",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            fares.forEachIndexed { idx, fare ->
+                if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            fare.busType ?: stringResource(R.string.bus_type_other),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            fare.discountedAmount?.let {
+                                stringResource(R.string.fare_discounted, it)
+                            } ?: stringResource(R.string.fare_discounted_unlisted),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        "₱${fare.regularAmount}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
         }

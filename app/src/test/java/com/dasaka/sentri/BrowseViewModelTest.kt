@@ -262,4 +262,39 @@ class BrowseViewModelTest {
         assertEquals("Baybay Terminal", state.boarding?.name)
         assertEquals("Ormoc Terminal", state.alighting?.name)
     }
+
+    @Test
+    fun choosingReverseOrderStopsAutoSwitchesToReverseCorridorRoute() {
+        val outbound = Route("r-ob", "OB", "Ormoc to Baybay", "Ormoc", "Baybay")
+        val inbound = Route("r-bo", "BO", "Baybay to Ormoc", "Baybay", "Ormoc")
+        val repository = object : TransitRepository {
+            override suspend fun routes(query: String) = listOf(outbound, inbound)
+            override suspend fun stops(routeUuid: String) = if (routeUuid == outbound.uuid) {
+                listOf(
+                    Stop("ormoc", "Ormoc Terminal", 1),
+                    Stop("vsu", "VSU Main Gate", 2),
+                    Stop("baybay", "Baybay Terminal", 3)
+                )
+            } else {
+                listOf(
+                    Stop("baybay", "Baybay Terminal", 1),
+                    Stop("vsu", "VSU Main Gate", 2),
+                    Stop("ormoc", "Ormoc Terminal", 3)
+                )
+            }
+            override suspend fun departures(routeUuid: String, dayType: DayType) = emptyList<Departure>()
+            override suspend fun fares(routeUuid: String) = emptyList<Fare>()
+            override suspend fun live(routeUuid: String) = emptyList<LiveEntry>()
+        }
+        val viewModel = BrowseViewModel(repository)
+
+        viewModel.openRoute(outbound)
+        viewModel.chooseBoarding(Stop("baybay", "Baybay Terminal", 3))
+        viewModel.chooseAlighting(Stop("vsu", "VSU Main Gate", 2))
+
+        val state = viewModel.state.value
+        assertEquals(inbound, state.selected)
+        assertEquals("Baybay Terminal", state.boarding?.name)
+        assertEquals("VSU Main Gate", state.alighting?.name)
+    }
 }

@@ -99,6 +99,7 @@ fun AccountScreen(
             when (current) {
                 Account.Checking -> Working(R.string.account_checking)
                 Account.SigningIn -> Working(R.string.account_signing_in)
+                Account.SigningOut -> Working(R.string.account_signing_out)
                 is Account.SignedOut -> SignedOut(
                     state = current,
                     onSignIn = { actions.signIn(source) },
@@ -303,6 +304,7 @@ private fun SignedInFooterActions(
 ) {
     val profile = state.profile
     val ext = SentriThemeDefaults.colors
+    var confirmSignOut by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
 
     Column(
@@ -312,8 +314,9 @@ private fun SignedInFooterActions(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         OutlinedButton(
-            onClick = { actions.signOut(source) },
-            border = SentriThemeDefaults.buttonBorder(),
+            onClick = { confirmSignOut = true },
+            enabled = !state.busy,
+            border = SentriThemeDefaults.buttonBorder(enabled = !state.busy),
             colors = ButtonDefaults.outlinedButtonColors(
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.onSurface
@@ -355,11 +358,58 @@ private fun SignedInFooterActions(
         }
     }
 
+    if (confirmSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmSignOut = false },
+            icon = {
+                Icon(
+                    painterResource(R.drawable.ic_status_warn),
+                    contentDescription = null,
+                    tint = ext.warning
+                )
+            },
+            title = { Text(stringResource(R.string.sign_out_title)) },
+            text = { Text(stringResource(R.string.sign_out_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmSignOut = false
+                        actions.signOut(source)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = ext.warning)
+                ) {
+                    Text(stringResource(R.string.sign_out_confirm), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmSignOut = false }) {
+                    Text(stringResource(R.string.delete_cancel))
+                }
+            }
+        )
+    }
+
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
+            icon = {
+                Icon(
+                    painterResource(R.drawable.ic_status_danger),
+                    contentDescription = null,
+                    tint = ext.danger
+                )
+            },
             title = { Text(stringResource(R.string.delete_title)) },
-            text = { Text(stringResource(R.string.delete_body)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.delete_body))
+                    Text(
+                        stringResource(R.string.delete_warning_note),
+                        color = ext.danger,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -721,7 +771,10 @@ private fun ErrorBanner(error: SignInError) {
         SignInProblem.SERVER -> error.message ?: stringResource(R.string.error_bad_reply)
         SignInProblem.NOT_CONFIGURED -> stringResource(R.string.sign_in_not_configured)
         SignInProblem.NO_GOOGLE_ACCOUNT -> stringResource(R.string.sign_in_no_account)
-        SignInProblem.GOOGLE_FAILED -> stringResource(R.string.sign_in_google_failed)
+        SignInProblem.GOOGLE_FAILED -> {
+            val base = stringResource(R.string.sign_in_google_failed)
+            error.message?.takeIf { it.isNotBlank() }?.let { "$base ($it)" } ?: base
+        }
         SignInProblem.SESSION_ENDED -> stringResource(R.string.sign_in_session_ended)
     }
     Surface(
